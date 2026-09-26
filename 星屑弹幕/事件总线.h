@@ -1,0 +1,177 @@
+#ifndef 星屑弹幕_事件总线_H
+#define 星屑弹幕_事件总线_H
+
+#include "前置头文件包含.h"
+#include "公共类型.h"
+
+/*
+事件总线
+接入引擎层 Event_Terminal + Event_Broker，并以三类订阅者消费事件
+
+引擎事件系统接入顺序（读文档得出的硬事实，顺序错则回调不生效）：
+<1>attach_handler 必须最先注册，它是 attach 的真正落点（内部转发 Event_Broker::info_register）
+<2>event_receiver 必须在 attach 之前注册，否则中转站保存的是"入队"包装，
+   之后注册的实时回调不会自动更新
+<3>acl_key_gen 必须在任何需要密钥的操作之前调用，否则终端全程锁定并告警
+<4>Event_Broker::receive 会排除发起者本人（按 sender_object 在册编号比对），
+   故事件应带非空 sender_object；category 与 tag 为空的事件被直接丢弃
+
+分工：
+战斗系统只负责"发事件"，计分板/战斗统计/界面提示只负责"订阅"，
+三者互不持有指针——事件的解耦价值即体现在此
+*/
+
+namespace Gluttonous_Snake
+{
+        //========================================================================
+        // 一、事件节点：一个模块与事件总线的完整接线单元
+        //========================================================================
+
+        //事件节点
+        class Event_Node
+        {
+        public:
+                //接入：注册接入动作、发送通道、接收入口，取密钥并完成订阅
+                Event_Node(engine::Event_Broker& broker, const string& module_name,
+                        const vector<engine::event>& needed_events,
+                        const function<void(shared_ptr<engine::event>)>& handler);
+
+                //禁止拷贝（终端不可拷贝，含 unique_ptr 成员）
+                Event_Node(const Event_Node&) = delete;
+                Event_Node& operator=(const Event_Node&) = delete;
+
+                //构造事件（发送者即本节点模块名）
+                shared_ptr<engine::event> build_event(const string& category, const string& tag);
+                //发送事件
+                bool send(shared_ptr<engine::event> evt);
+
+                //模块名
+                const string& name(void) const;
+
+        private:
+                //事件终端
+                engine::Event_Terminal terminal;
+                //密钥
+                int64_t acl_key = 0;
+                //模块名
+                string module_name;
+        };
+
+        //========================================================================
+        // 二、订阅者一：计分板（逻辑层，只认得分与击杀数）
+        //========================================================================
+
+        //计分板
+        class Score_Board
+        {
+        public:
+                //接入事件总线
+                explicit Score_Board(engine::Event_Broker& broker);
+
+                //总得分
+                int score(void) const;
+                //小兵击杀数
+                int normal_killed(void) const;
+                //精英击杀数
+                int elite_killed(void) const;
+                //复位
+                void reset(void);
+
+        private:
+                //事件处理
+                void on_event(shared_ptr<engine::event> evt);
+
+                //总得分
+                int score_num = 0;
+                //小兵击杀数
+                int normal_kill_num = 0;
+                //精英击杀数
+                int elite_kill_num = 0;
+
+                //事件节点（必须最后声明：其构造会捕获 this 并注册回调）
+                Event_Node node;
+        };
+
+        //========================================================================
+        // 三、订阅者二：战斗统计（统计层，只记录数值，不参与玩法）
+        //========================================================================
+
+        //战斗统计
+        class Combat_Stats
+        {
+        public:
+                //接入事件总线
+                explicit Combat_Stats(engine::Event_Broker& broker);
+
+                //累计命中次数
+                int hit_count(void) const;
+                //累计造成伤害
+                int damage_dealt(void) const;
+                //累计击杀
+                int kill_count(void) const;
+                //当前波次
+                int wave(void) const;
+                //复位
+                void reset(void);
+
+        private:
+                //事件处理
+                void on_event(shared_ptr<engine::event> evt);
+
+                //累计命中次数
+                int hits = 0;
+                //累计伤害
+                int damage = 0;
+                //累计击杀
+                int kills = 0;
+                //当前波次
+                int wave_num = 0;
+
+                //事件节点（最后声明）
+                Event_Node node;
+        };
+
+        //========================================================================
+        // 四、订阅者三：界面提示（表现层，滚动提示文本）
+        //     提示文案一律使用 ASCII：raylib 内置位图字体只含 ASCII 字形，
+        //     中文会被替换为 '? '，本作不引入字体资源（见执行计划"无资源管理"）
+        //========================================================================
+
+        //界面提示
+        class Hud_Notice
+        {
+        public:
+                //接入事件总线
+                explicit Hud_Notice(engine::Event_Broker& broker);
+
+                //提示条目
+                struct notice
+                {
+                        //文本
+                        string text{};
+                        //剩余显示时间（秒）
+                        float life = 0.0f;
+                };
+
+                //推进时间：淘汰过期提示
+                void advance(float dt);
+                //当前提示列表
+                const vector<notice>& notices(void) const;
+                //清空
+                void clear(void);
+
+        private:
+                //事件处理
+                void on_event(shared_ptr<engine::event> evt);
+                //追加提示
+                void push(const string& text);
+
+                //提示列表
+                vector<notice> notice_list{};
+
+                //事件节点（最后声明）
+                Event_Node node;
+        };
+}
+
+#endif

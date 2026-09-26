@@ -1,0 +1,7 @@
+<Solution>
+  <Configurations>
+    <Platform Name="x64" />
+    <Platform Name="x86" />
+  </Configurations>
+  <Project Path="星屑弹幕/星屑弹幕.vcxproj" Id="7b3c1d52-9a64-4e0f-8c21-5d6e2f7a9b03" />
+</Solution>
