@@ -1,5 +1,5 @@
-#构建产物目录（CMake 生成目录，可由 cmake -S . -B 构建产物 完整重建）
-构建产物/
+#build目录（CMake 生成目录，可由 cmake -S . -B build 完整重建）
+build/
 bin/
 x64/
 .vs/

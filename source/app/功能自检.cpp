@@ -1,0 +1,546 @@
+#include "功能自检.h"
+#include "公共类型.h"
+#include "常量表.h"
+#include "设置数据.h"
+#include "世界.h"
+#include "实体.h"
+#include "事件总线.h"
+#include "战斗系统.h"
+#include "武器.h"
+#include "波次系统.h"
+#include "帧推进.h"
+
+/*
+功能自检实现
+每项检查自建系统实例，互不共享状态，可任意顺序执行
+
+检查清单：
+<1>world_and_entity   四叉树插入查询 + 对象池生灭 + 重开复位
+<2>event_bus          事件接线、三类订阅者按载荷消费
+<3>combat             广相 + 窄相命中判定、击杀事件与计分
+<4>weapon             索敌朝向、冷却拦截、精英环形弹幕
+<5>wave               按速率投放、跨周期难度递增、波次事件
+<6>quadtree_query     四叉树查询正确性专项（正查必中 + 反查不越界）
+<7>object_pool_reuse  对象池槽位复用专项（ID 复用 + 批量生灭无泄漏）
+
+另含 soak::run：无头压测，见文件末尾
+*/
+
+using namespace Stardust_Barrage;
+
+namespace
+{
+        //世界与实体检查
+        bool world_and_entity_check(void)
+        {
+                World world;
+                Entity_Store store;
+
+                //进入第 1 帧，使插入数据带本帧帧戳
+                world.frame_begin();
+
+                uint64_t enemy_id = store.spawn_enemy({ 100.0f, 100.0f }, { 40.0f, 0.0f },
+                        enemy_kind::normal);
+                uint64_t shot_id = store.spawn_projectile({ 120.0f, 100.0f }, { 600.0f, 0.0f },
+                        4.0f, 10, 0.7f, bullet_owner::player);
+
+                enemy* foe = store.enemy_at(enemy_id);
+                projectile* shot = store.projectile_at(shot_id);
+                if (foe == nullptr || shot == nullptr)
+                        return false;
+
+                world.insert_enemy(static_cast<uint32_t>(enemy_id), foe->pos);
+                world.insert_projectile(static_cast<uint32_t>(shot_id), shot->pos);
+
+                store.advance(0.016f);
+
+                //在敌人原处附近查询，应能取回至少一个区块
+                vector<engine::tree_chunk_data<chunk_entities>*> chunks;
+                world.query_range({ 100.0f, 100.0f }, 40.0f, chunks);
+                bool hit = !chunks.empty();
+                World::release_chunks(chunks);
+
+                //重开后对象池应清空且玩家满血
+                store.reset();
+                bool cleared = (store.enemy_alive() == 0) && (store.projectile_alive() == 0)
+                        && (store.hero().hp == config::get().combat.player_hp);
+
+                return hit && cleared;
+        }
+
+        //事件总线检查
+        bool event_bus_check(void)
+        {
+                engine::Event_Broker broker;
+
+                //三类订阅者构造即完成订阅登记
+                Score_Board score_board(broker);
+                Combat_Stats stats(broker);
+                Hud_Notice hud(broker);
+
+                //发送方节点：无订阅需求，接入时跳过接收入口注册
+                Event_Node combat(broker, "Combat_System", vector<engine::event>{}, nullptr);
+
+                //精英击杀事件
+                shared_ptr<engine::event> death = combat.build_event(event_category_combat,
+                        event_tag_death);
+                if (death == nullptr)
+                        return false;
+                death->config["target_kind"] = "elite";
+                death->config["score"] = setting::elite_score;
+                bool sent_death = combat.send(death);
+
+                //玩家受击事件
+                shared_ptr<engine::event> hurt = combat.build_event(event_category_combat,
+                        event_tag_hurt);
+                if (hurt == nullptr)
+                        return false;
+                hurt->config["hp"] = 84;
+                bool sent_hurt = combat.send(hurt);
+
+                //推进提示计时，验证过期淘汰不误删新提示
+                hud.advance(0.016f);
+
+                bool score_ok = (score_board.score() == setting::elite_score)
+                        && (score_board.elite_killed() == 1)
+                        && (score_board.normal_killed() == 0);
+                bool stats_ok = (stats.kill_count() == 1) && (stats.hit_count() == 0);
+                bool hud_ok = (hud.notices().size() == 2);
+
+                return sent_death && sent_hurt && score_ok && stats_ok && hud_ok;
+        }
+
+        //战斗检查
+        bool combat_check(void)
+        {
+                engine::Event_Broker broker;
+                Score_Board score_board(broker);
+                Combat_Stats stats(broker);
+                Combat_System combat(broker);
+
+                World world;
+                Entity_Store store;
+
+                //---------- 第 1 帧：一发玩家弹命中满血小兵，应只伤不死 ----------
+                world.frame_begin();
+
+                uint64_t enemy_id = store.spawn_enemy({ 400.0f, 360.0f }, { 0.0f, 0.0f },
+                        enemy_kind::normal);
+                uint64_t shot_id = store.spawn_projectile({ 400.0f, 360.0f }, { 0.0f, 0.0f },
+                        4.0f, 10, 1.0f, bullet_owner::player);
+
+                enemy* foe = store.enemy_at(enemy_id);
+                projectile* shot = store.projectile_at(shot_id);
+                if (foe == nullptr || shot == nullptr)
+                        return false;
+
+                world.insert_enemy(static_cast<uint32_t>(enemy_id), foe->pos);
+                world.insert_projectile(static_cast<uint32_t>(shot_id), shot->pos);
+
+                combat.resolve(world, store);
+
+                bool hit_ok = (stats.hit_count() == 1) && (stats.damage_dealt() == 10)
+                        && (store.enemy_alive() == 1) && (store.projectile_alive() == 0)
+                        && (score_board.score() == 0) && (combat.narrow_tests() > 0);
+
+                //---------- 第 2 帧：残血小兵再挨一发，应死亡并计分 ----------
+                world.frame_begin();
+
+                enemy* wounded = store.enemy_at(enemy_id);
+                if (wounded == nullptr)
+                        return false;
+
+                wounded->hp = 5;
+
+                uint64_t killer_id = store.spawn_projectile({ 400.0f, 360.0f }, { 0.0f, 0.0f },
+                        4.0f, 10, 1.0f, bullet_owner::player);
+                projectile* killer = store.projectile_at(killer_id);
+                if (killer == nullptr)
+                        return false;
+
+                world.insert_enemy(static_cast<uint32_t>(enemy_id), wounded->pos);
+                world.insert_projectile(static_cast<uint32_t>(killer_id), killer->pos);
+
+                combat.resolve(world, store);
+
+                bool death_ok = (store.enemy_alive() == 0)
+                        && (score_board.score() == setting::normal_score)
+                        && (score_board.normal_killed() == 1)
+                        && (stats.kill_count() == 1);
+
+                return hit_ok && death_ok;
+        }
+
+        //武器检查
+        bool weapon_check(void)
+        {
+                Entity_Store store;
+                Weapon_System weapon;
+
+                //玩家（开局位于地图中心 0,0）右侧 300 像素处放一只小兵（射程 420 内）
+                uint64_t foe_id = store.spawn_enemy({ 300.0f, 0.0f }, { 0.0f, 0.0f },
+                        enemy_kind::normal);
+                if (store.enemy_at(foe_id) == nullptr)
+                        return false;
+
+                //冷却就绪，应开火且朝向 +X
+                store.hero().fire_timer = 0.0f;
+                weapon.update(store);
+
+                bool aim_ok = store.hero().aim.x > 0.9f;
+                bool fire_ok = (store.projectile_alive() == 1) && (weapon.shot_fired() == 1);
+
+                //冷却未走完，再调用不应产生新弹丸
+                weapon.update(store);
+                bool cooldown_ok = (store.projectile_alive() == 1) && (weapon.shot_fired() == 1);
+
+                //---------- 精英环形弹幕 ----------
+                Entity_Store elite_store;
+                uint64_t elite_id = elite_store.spawn_enemy({ 200.0f, 0.0f }, { 0.0f, 0.0f },
+                        enemy_kind::elite);
+                enemy* elite = elite_store.enemy_at(elite_id);
+                if (elite == nullptr)
+                        return false;
+
+                //压到冷却临界，推进一帧即触发一轮弹幕
+                elite->fire_timer = 0.0f;
+                elite_store.advance(0.016f);
+
+                bool barrage_ok = (elite_store.projectile_alive() == setting::elite_fire_count);
+
+                return aim_ok && fire_ok && cooldown_ok && barrage_ok;
+        }
+
+        //波次检查
+        bool wave_check(void)
+        {
+                engine::Event_Broker broker;
+                Combat_Stats stats(broker);
+                Wave_System wave(broker);
+                Entity_Store store;
+
+                //以真实帧步长推进（0.5 秒的大步长会因"每次 update 至多投放一只"
+                //而失真），推进到 1.5 个难度周期：跨过一整档但不进入第二档
+                constexpr float dt = 1.0f / 60.0f;
+                int steps = static_cast<int>(setting::spawn_rate_period * 1.5f / dt);
+                for (int i = 0; i < steps; i++)
+                        wave.update(dt, store);
+
+                //跨过一个完整周期 → 波次 2、速率上浮
+                bool wave_ok = (wave.wave() == 2);
+                bool rate_ok = (wave.spawn_rate() > config::get().difficulty.spawn_rate_base);
+
+                //本检查中无战斗，敌人只增不减，故投放数与存活数必须严格一致
+                bool spawn_ok = (wave.spawned() > 0)
+                        && (store.enemy_alive() == wave.spawned())
+                        && (store.enemy_alive() <= config::get().difficulty.enemy_cap);
+
+                //波次事件应已被统计订阅者消费
+                bool event_ok = (stats.wave() == 2);
+
+                return wave_ok && rate_ok && spawn_ok && event_ok;
+        }
+
+        //四叉树查询正确性专项
+        bool quadtree_check(void)
+        {
+                World world;
+                Entity_Store store;
+
+                world.frame_begin();
+
+                //在 8x8 网格上布置敌人，间距 96 像素（大于区块边长 64，保证分属不同区块）
+                constexpr int grid = 8;
+                constexpr float step = 96.0f;
+                constexpr float origin = 200.0f;
+
+                vector<pair<uint32_t, vec2>> placed;
+
+                for (int gy = 0; gy < grid; gy++)
+                {
+                        for (int gx = 0; gx < grid; gx++)
+                        {
+                                vec2 pos{ origin + static_cast<float>(gx) * step,
+                                        origin + static_cast<float>(gy) * step };
+
+                                uint64_t id = store.spawn_enemy(pos, { 0.0f, 0.0f },
+                                        enemy_kind::normal);
+                                if (id == 0)
+                                        return false;
+
+                                world.insert_enemy(static_cast<uint32_t>(id), pos);
+                                placed.push_back({ static_cast<uint32_t>(id), pos });
+                        }
+                }
+
+                //----- 正查：以每个布点为中心做亚像素查询，必须能查回该点自身 -----
+                int sample = static_cast<int>(placed.size());
+                if (sample > setting::self_test_sample_num)
+                        sample = setting::self_test_sample_num;
+
+                for (int i = 0; i < sample; i++)
+                {
+                        uint32_t want_id = placed[i].first;
+                        const vec2& pos = placed[i].second;
+
+                        vector<engine::tree_chunk_data<chunk_entities>*> chunks;
+                        world.query_range(pos, 1.0f, chunks);
+
+                        bool found = false;
+
+                        for (engine::tree_chunk_data<chunk_entities>* chunk : chunks)
+                        {
+                                if (chunk == nullptr || chunk->ptr_data == nullptr)
+                                        continue;
+
+                                //只认本帧区块
+                                if (chunk->ptr_data->stamp != world.frame_stamp())
+                                        continue;
+
+                                for (uint32_t got : chunk->ptr_data->enemies)
+                                {
+                                        if (got == want_id)
+                                                found = true;
+                                }
+                        }
+
+                        World::release_chunks(chunks);
+
+                        if (!found)
+                                return false;
+                }
+
+                //----- 反查：1 像素查询只应返回同区块的邻居，不得带出远处实体 -----
+                const vec2& probe = placed.front().second;
+
+                vector<engine::tree_chunk_data<chunk_entities>*> near_chunks;
+                world.query_range(probe, 1.0f, near_chunks);
+
+                //允许的最大偏差：区块边长 + 少量取整余量
+                float limit = static_cast<float>(setting::tree_block_size) + 4.0f;
+
+                for (engine::tree_chunk_data<chunk_entities>* chunk : near_chunks)
+                {
+                        if (chunk == nullptr || chunk->ptr_data == nullptr)
+                                continue;
+
+                        if (chunk->ptr_data->stamp != world.frame_stamp())
+                                continue;
+
+                        for (uint32_t got : chunk->ptr_data->enemies)
+                        {
+                                enemy* foe = store.enemy_at(got);
+                                if (foe == nullptr)
+                                        continue;
+
+                                vec2 diff = foe->pos - probe;
+                                if (diff.length() > limit)
+                                {
+                                        World::release_chunks(near_chunks);
+                                        return false;
+                                }
+                        }
+                }
+
+                World::release_chunks(near_chunks);
+
+                //----- 帧戳失效：推进一帧后，未重新插入的区块数据应被判定为过期 -----
+                world.frame_begin();
+
+                vector<engine::tree_chunk_data<chunk_entities>*> stale_chunks;
+                world.query_range(probe, 1.0f, stale_chunks);
+
+                bool stale_seen = false;
+
+                for (engine::tree_chunk_data<chunk_entities>* chunk : stale_chunks)
+                {
+                        if (chunk != nullptr && chunk->ptr_data != nullptr
+                                && chunk->ptr_data->stamp != world.frame_stamp())
+                                stale_seen = true;
+                }
+
+                World::release_chunks(stale_chunks);
+
+                //上一帧写入的区块必须带旧帧戳（这正是"逐帧重建"赖以成立的依据）
+                return stale_seen;
+        }
+
+        //对象池槽位复用专项
+        bool object_pool_reuse_check(void)
+        {
+                Entity_Store store;
+
+                //三个编号互不相同且非 0（0 是非法哨兵）
+                uint64_t a = store.spawn_enemy({ 0.0f, 0.0f }, { 0.0f, 0.0f }, enemy_kind::normal);
+                uint64_t b = store.spawn_enemy({ 0.0f, 0.0f }, { 0.0f, 0.0f }, enemy_kind::normal);
+                uint64_t c = store.spawn_enemy({ 0.0f, 0.0f }, { 0.0f, 0.0f }, enemy_kind::normal);
+
+                bool distinct = (a != 0) && (b != 0) && (c != 0)
+                        && (a != b) && (b != c) && (a != c);
+                bool count_ok = (store.enemy_alive() == 3);
+
+                //卸载中间一个：编号立即失效，计数递减
+                store.unload_enemy(b);
+                bool unload_ok = (store.enemy_at(b) == nullptr) && (store.enemy_alive() == 2);
+
+                //再生成一个：引擎分配器为 LIFO，应复用刚回收的编号
+                uint64_t d = store.spawn_enemy({ 0.0f, 0.0f }, { 0.0f, 0.0f }, enemy_kind::normal);
+                bool reuse_ok = (d == b) && (store.enemy_at(b) != nullptr)
+                        && (store.enemy_alive() == 3);
+
+                //其余编号不受影响
+                bool others_ok = (store.enemy_at(a) != nullptr) && (store.enemy_at(c) != nullptr);
+
+                //批量生灭：生成 2000 发弹丸，计数必须精确，重置后必须归零（无泄漏）
+                for (int i = 0; i < 2000; i++)
+                {
+                        store.spawn_projectile({ 0.0f, 0.0f }, { 0.0f, 0.0f }, 4.0f, 10, 1.0f,
+                                bullet_owner::player);
+                }
+                bool grow_ok = (store.projectile_alive() == 2000);
+
+                store.reset();
+                bool reset_ok = (store.projectile_alive() == 0) && (store.enemy_alive() == 0);
+
+                //重置后仍能正常生成（验证本作禁用 clear() 而用逐个 unload 的取舍成立）
+                uint64_t after_reset = store.spawn_enemy({ 1.0f, 1.0f }, { 0.0f, 0.0f },
+                        enemy_kind::normal);
+                bool revive_ok = (after_reset != 0) && (store.enemy_at(after_reset) != nullptr);
+
+                return distinct && count_ok && unload_ok && reuse_ok && others_ok
+                        && grow_ok && reset_ok && revive_ok;
+        }
+}
+
+//运行全部检查
+int Stardust_Barrage::self_test::run(void)
+{
+        //检查项：名称 + 函数指针
+        struct item
+        {
+                //检查名（ASCII，避免控制台编码问题）
+                const char* name;
+                //检查函数
+                bool (*check)(void);
+        };
+
+        const item table[] = {
+                { "world_and_entity", world_and_entity_check },
+                { "event_bus", event_bus_check },
+                { "combat", combat_check },
+                { "weapon", weapon_check },
+                { "wave", wave_check },
+                { "quadtree_query", quadtree_check },
+                { "object_pool_reuse", object_pool_reuse_check }
+        };
+
+        cout << "[self-test] start\n";
+
+        int index = 0;
+
+        for (const item& entry : table)
+        {
+                index++;
+
+                bool ok = entry.check();
+                cout << format("[self-test] {:<20} {}\n", entry.name, ok ? "PASS" : "FAIL");
+
+                //首项失败即返回其编号，便于定位
+                if (!ok)
+                {
+                        cout << format("[self-test] FAILED at #{} {}\n", index, entry.name);
+                        return index;
+                }
+        }
+
+        cout << format("[self-test] all {} checks passed\n", index);
+        return 0;
+}
+
+//无头压测
+int Stardust_Barrage::soak::run(int seconds)
+{
+        //秒数非法时取缺省值
+        if (seconds <= 0)
+                seconds = 180;
+
+        engine::Event_Broker broker;
+        Score_Board score_board(broker);
+        Combat_Stats stats(broker);
+        Hud_Notice hud(broker);
+
+        World world;
+        Entity_Store store;
+        Weapon_System weapon;
+        Wave_System wave(broker);
+        Combat_System combat(broker);
+
+        //固定步长：压测不依赖真实帧率（随机种子为引擎自动种子，故各轮数值略有差异）
+        constexpr float dt = 1.0f / 60.0f;
+        const int total_frames = seconds * 60;
+
+        //峰值与累计统计
+        int peak_enemy = 0;
+        int peak_projectile = 0;
+        int peak_narrow = 0;
+        long long narrow_sum = 0;
+        int restart_num = 0;
+        float elapsed = 0.0f;
+
+        //脚本走位：绕地图中心（原点）做椭圆巡航，避免站桩被围死
+        //（压测需要持续生存以累积实体规模；走位只影响存活，不影响被测帧序）
+        auto scripted_dir = [&](void) -> vec2
+        {
+                vec2 target{ cos(elapsed * 1.1f) * 420.0f, sin(elapsed * 1.1f) * 260.0f };
+                return target - store.hero().pos;
+        };
+
+        cout << format("[soak] start {}s (fixed dt = 1/60, no window)\n", seconds);
+
+        for (int frame = 0; frame < total_frames; frame++)
+        {
+                //阵亡即按正常流程重开，使压测持续运行（重开路径同时被反复验证）
+                if (!store.hero().alive)
+                {
+                        store.reset();
+                        weapon.reset();
+                        wave.reset();
+                        score_board.reset();
+                        stats.reset();
+                        hud.clear();
+                        restart_num++;
+                }
+
+                advance_play_frame(world, store, weapon, wave, combat, hud, scripted_dir(), dt);
+
+                elapsed += dt;
+
+                //峰值记录
+                if (store.enemy_alive() > peak_enemy)
+                        peak_enemy = store.enemy_alive();
+                if (store.projectile_alive() > peak_projectile)
+                        peak_projectile = store.projectile_alive();
+                if (combat.narrow_tests() > peak_narrow)
+                        peak_narrow = combat.narrow_tests();
+                narrow_sum += combat.narrow_tests();
+
+                //每秒一行
+                if ((frame + 1) % 60 == 0)
+                {
+                        cout << format("[soak] t={:>3}s enemies {} | projectiles {} | narrow {} | restarts {}\n",
+                                (frame + 1) / 60, store.enemy_alive(),
+                                store.projectile_alive(), combat.narrow_tests(), restart_num);
+                }
+        }
+
+        double avg_narrow = static_cast<double>(narrow_sum) / static_cast<double>(total_frames);
+
+        cout << format("[soak] peak_enemies {} | peak_projectiles {} | peak_narrow {} | avg_narrow {:.1f}\n",
+                peak_enemy, peak_projectile, peak_narrow, avg_narrow);
+
+        //性能验收指标：峰值同屏投射物 >= 400
+        bool ok = (peak_projectile >= 400);
+        cout << format("[soak] projectile target 400 : {}\n", ok ? "PASS" : "FAIL");
+
+        return ok ? 0 : 3;
+}

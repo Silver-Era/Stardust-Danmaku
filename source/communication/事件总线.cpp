@@ -1,0 +1,300 @@
+#include "事件总线.h"
+#include "常量表.h"
+#include "界面文案.h"
+
+/*
+事件总线实现
+按引擎文档《模块架构/事件系统.md》给出的接线顺序完成本地接线
+
+接线顺序硬约束（顺序错则回调静默失效）：
+<1>attach_handler_register 最先——attach 真正调用的就是它
+<2>event_sender_register 次之——模块 send 依赖此通道
+<3>event_receiver_register 再次——须先于 attach，否则中转站保存的是终端的入队包装
+<4>acl_key_gen 之后——attach/send 均需密钥，未生成则全程锁定并告警
+<5>attach 最后——此时接收入口已就位，登记进中转站的事件入口才是实时回调
+
+订阅者持有节点的写法约定：Event_Node 必须是订阅者类的**最后声明成员**，
+因为其构造会捕获 this 并在中转站登记回调，若先于其余成员构造，
+回调一旦被立即触发就会读到未初始化字段
+*/
+
+namespace Stardust_Barrage
+{
+        //========================================================================
+        // 一、事件节点
+        //========================================================================
+
+        //接入：注册接入动作、发送通道、接收入口，取密钥并完成订阅
+        Event_Node::Event_Node(engine::Event_Broker& broker, const string& module_name,
+                const vector<engine::event>& needed_events,
+                const function<void(shared_ptr<engine::event>)>& handler)
+                : module_name(module_name)
+        {
+                //<1>接入动作最先注册：把中转站的订阅登记接口包装成终端的接入回调
+                //显式包装为标准 function 类型，避免与其余注册方法的重载产生二义
+                terminal->attach_handler_register(
+                        function<void(const string&, const vector<engine::event>&,
+                                function<void(shared_ptr<engine::event>)>)>(
+                                [&broker](const string& name, const vector<engine::event>& events,
+                                        function<void(shared_ptr<engine::event>)> receiver)
+                                {
+                                        //登记订阅者编号、接收入口与订阅关系
+                                        broker.info_register(name, events, receiver);
+                                }));
+
+                //<2>发送通道：模块发事件时由终端交回中转站分发
+                terminal->event_sender_register(
+                        function<void(shared_ptr<engine::event>)>(
+                                [&broker](shared_ptr<engine::event> evt)
+                                {
+                                        //把事件交给中转站，由其按订阅关系分发
+                                        broker.receive(evt);
+                                }));
+
+                //<3>接收入口：本模块自身的实时事件处理回调
+                //纯发送方不订阅任何事件，此时 handler 为空，跳过注册
+                if (handler != nullptr)
+                {
+                        terminal->event_receiver_register(
+                                function<void(shared_ptr<engine::event>)>(handler));
+                }
+
+                //<4>生成密钥：必须在 attach / send 之前，否则终端处于锁定态
+                acl_key = terminal.acl_key_gen();
+
+                //<5>完成订阅登记：真正把模块名、订阅清单与接收入口写入中转站
+                terminal.attach(module_name, needed_events, acl_key);
+        }
+
+        //构造事件（发送者即本节点模块名）
+        shared_ptr<engine::event> Event_Node::build_event(const string& category, const string& tag)
+        {
+                //目标留空表示广播；发起者填本模块名，使中转站能排除发起者自身
+                return terminal.build(module_name, string(), category, tag);
+        }
+
+        //发送事件
+        bool Event_Node::send(shared_ptr<engine::event> evt)
+        {
+                //经终端发送通道交给中转站
+                return terminal.send(evt, acl_key);
+        }
+
+        //模块名
+        const string& Event_Node::name(void) const
+        {
+                return module_name;
+        }
+
+        //========================================================================
+        // 二、计分板
+        //========================================================================
+
+        //接入事件总线
+        Score_Board::Score_Board(engine::Event_Broker& broker)
+                : node(broker, "Score_Board",
+                        { engine::event("", "", event_category_combat, event_tag_death) },
+                        [this](shared_ptr<engine::event> evt) { on_event(evt); })
+        {
+                //订阅清单只有死亡事件：得分与击杀数均由死亡载荷给出
+        }
+
+        //总得分
+        int Score_Board::score(void) const
+        {
+                return score_num;
+        }
+
+        //小兵击杀数
+        int Score_Board::normal_killed(void) const
+        {
+                return normal_kill_num;
+        }
+
+        //精英击杀数
+        int Score_Board::elite_killed(void) const
+        {
+                return elite_kill_num;
+        }
+
+        //复位
+        void Score_Board::reset(void)
+        {
+                score_num = 0;
+                normal_kill_num = 0;
+                elite_kill_num = 0;
+        }
+
+        //事件处理
+        void Score_Board::on_event(shared_ptr<engine::event> evt)
+        {
+                //空事件与空载荷一律忽略
+                if (evt == nullptr || !evt->config.is_object())
+                        return;
+
+                //死亡事件：按得分字段累加，并按目标类型区分击杀计数
+                if (evt->tag == event_tag_death)
+                {
+                        score_num += evt->config.value("score", 0);
+
+                        //载荷未标注类型时按小兵处理
+                        if (evt->config.value("target_kind", string("normal")) == "elite")
+                                elite_kill_num++;
+                        else
+                                normal_kill_num++;
+                }
+        }
+
+        //========================================================================
+        // 三、战斗统计
+        //========================================================================
+
+        //接入事件总线
+        Combat_Stats::Combat_Stats(engine::Event_Broker& broker)
+                : node(broker, "Combat_Stats",
+                        { engine::event("", "", event_category_combat, event_tag_hit),
+                          engine::event("", "", event_category_combat, event_tag_death),
+                          engine::event("", "", event_category_combat, event_tag_wave) },
+                        [this](shared_ptr<engine::event> evt) { on_event(evt); })
+        {
+                //订阅命中、死亡、波次三类事件
+        }
+
+        //累计命中次数
+        int Combat_Stats::hit_count(void) const
+        {
+                return hits;
+        }
+
+        //累计造成伤害
+        int Combat_Stats::damage_dealt(void) const
+        {
+                return damage;
+        }
+
+        //累计击杀
+        int Combat_Stats::kill_count(void) const
+        {
+                return kills;
+        }
+
+        //当前波次
+        int Combat_Stats::wave(void) const
+        {
+                return wave_num;
+        }
+
+        //复位
+        void Combat_Stats::reset(void)
+        {
+                hits = 0;
+                damage = 0;
+                kills = 0;
+                wave_num = 0;
+        }
+
+        //事件处理
+        void Combat_Stats::on_event(shared_ptr<engine::event> evt)
+        {
+                //空事件与空载荷一律忽略
+                if (evt == nullptr || !evt->config.is_object())
+                        return;
+
+                //命中事件：累加命中次数与实际伤害
+                if (evt->tag == event_tag_hit)
+                {
+                        hits++;
+                        damage += evt->config.value("damage", 0);
+                }
+                //死亡事件：累加击杀数
+                else if (evt->tag == event_tag_death)
+                        kills++;
+                //波次事件：记录当前波次编号
+                else if (evt->tag == event_tag_wave)
+                        wave_num = evt->config.value("wave", 0);
+        }
+
+        //========================================================================
+        // 四、界面提示
+        //========================================================================
+
+        //接入事件总线
+        Hud_Notice::Hud_Notice(engine::Event_Broker& broker)
+                : node(broker, "Hud_Notice",
+                        { engine::event("", "", event_category_combat, event_tag_death),
+                          engine::event("", "", event_category_combat, event_tag_wave),
+                          engine::event("", "", event_category_combat, event_tag_hurt) },
+                        [this](shared_ptr<engine::event> evt) { on_event(evt); })
+        {
+                //订阅死亡、波次、受击三类事件
+        }
+
+        //推进时间：淘汰过期提示
+        void Hud_Notice::advance(float dt)
+        {
+                //逐条倒计时
+                for (notice& item : notice_list)
+                        item.life -= dt;
+
+                //移除已过期的提示
+                erase_if(notice_list, [](const notice& item) { return item.life <= 0.0f; });
+        }
+
+        //当前提示列表
+        const vector<Hud_Notice::notice>& Hud_Notice::notices(void) const
+        {
+                return notice_list;
+        }
+
+        //清空
+        void Hud_Notice::clear(void)
+        {
+                notice_list.clear();
+        }
+
+        //事件处理
+        void Hud_Notice::on_event(shared_ptr<engine::event> evt)
+        {
+                //空事件与空载荷一律忽略
+                if (evt == nullptr || !evt->config.is_object())
+                        return;
+
+                //死亡事件：仅精英击杀提示，小兵击杀过于频繁不打扰玩家
+                if (evt->tag == event_tag_death)
+                {
+                        if (evt->config.value("target_kind", string("normal")) == "elite")
+                                push(text::notice_elite_down);
+                }
+                //波次事件：提示新一波来袭
+                else if (evt->tag == event_tag_wave)
+                {
+                        push(TextFormat(text::notice_wave, static_cast<int>(
+                                evt->config.value("wave", 0))));
+                }
+                //受击事件：提示剩余生命
+                else if (evt->tag == event_tag_hurt)
+                {
+                        push(TextFormat(text::notice_hurt, static_cast<int>(
+                                evt->config.value("hp", 0))));
+                }
+        }
+
+        //追加提示
+        void Hud_Notice::push(const string& text)
+        {
+                //同文案已存在则仅刷新计时，避免短时间刷屏
+                for (notice& item : notice_list)
+                {
+                        if (item.text == text)
+                        {
+                                item.life = setting::notice_life;
+                                return;
+                        }
+                }
+
+                //新提示置于列表首（最新在上），超出上限则丢弃最旧一条
+                notice_list.insert(notice_list.begin(), notice{ text, setting::notice_life });
+                if (static_cast<int>(notice_list.size()) > setting::notice_cap)
+                        notice_list.pop_back();
+        }
+}

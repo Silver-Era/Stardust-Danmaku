@@ -1,0 +1,25 @@
+{
+    "difficulty": {
+        "spawn_rate_base": 8.0,
+        "spawn_rate_growth": 0.45,
+        "elite_chance": 0.12,
+        "enemy_cap": 400
+    },
+    "combat": {
+        "player_speed": 280.0,
+        "player_hp": 120,
+        "weapon_cooldown": 0.12,
+        "weapon_damage": 12
+    },
+    "render": {
+        "screen_shake": true,
+        "bullet_trail": true,
+        "hit_particle": true,
+        "show_fps": false
+    },
+    "window": {
+        "fullscreen": false,
+        "resolution_index": 0,
+        "view_zoom": 1.0
+    }
+}

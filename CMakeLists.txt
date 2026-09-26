@@ -2,8 +2,8 @@
 # 《星屑弹幕》构建脚本
 #
 # 用法（工作区根目录）：
-#   cmake -S . -B 构建产物 -G "Visual Studio 18 2026" -A x64
-#   cmake --build 构建产物 --config Release
+#   cmake -S . -B build -G "Visual Studio 18 2026" -A x64
+#   cmake --build build --config Release
 #
 # 依赖：
 #   <1>raylib：以源码子目录方式构建（原工程引用自制 raylib.lib，
@@ -36,12 +36,17 @@ endif()
 # -----------------------------------------------------------------------------
 
 set(RAYLIB_ROOT "D:/rely/raylib-master/raylib-master" CACHE PATH "raylib 源码根目录")
+set(RAYGUI_ROOT "D:/rely/raygui-master" CACHE PATH "raygui 根目录（单头文件 GUI 库）")
 set(ENGINE_ROOT "D:/代码存储/代码仓库/白银纪元/引擎层" CACHE PATH "白银纪元引擎层根目录")
 set(ENGINE_LIB "D:/代码存储/代码仓库/白银纪元/引擎层/out/build/vs2026/lib/Release/EngineCore.lib"
         CACHE FILEPATH "引擎层静态库（Release x64）")
 
 if(NOT EXISTS "${RAYLIB_ROOT}/CMakeLists.txt")
         message(FATAL_ERROR "未找到 raylib 源码：${RAYLIB_ROOT}")
+endif()
+
+if(NOT EXISTS "${RAYGUI_ROOT}/src/raygui.h")
+        message(FATAL_ERROR "未找到 raygui 头文件：${RAYGUI_ROOT}/src/raygui.h")
 endif()
 
 if(NOT EXISTS "${ENGINE_LIB}")
@@ -78,49 +83,54 @@ target_include_directories(EngineCore INTERFACE
 # -----------------------------------------------------------------------------
 # 五、本作源码（按架构分层逐层列明）
 #     七个层目录一并进入头文件搜索路径：层与层之间的包含一律写"文件名"，
-#     跨层包含则额外写 "../基础层/xxx.h"，两种写法都能解析，
+#     跨层包含则额外写 "../foundation/xxx.h"，两种写法都能解析，
 #     从而在"分层隔离"与"改动成本"之间取得平衡
 # -----------------------------------------------------------------------------
 
-# 基础层：类型、常量、文案、视口
+# foundation：类型、常量、文案、设置数据、视口
 set(SRC_FOUNDATION
-        源码/基础层/视口.cpp
+        source/foundation/设置数据.cpp
+        source/foundation/视口.cpp
 )
 
-# 世界层：四叉树空间索引
+# world：四叉树空间索引
 set(SRC_WORLD
-        源码/世界层/世界.cpp
+        source/world/世界.cpp
 )
 
-# 实体层：玩家 / 敌人 / 投射物与对象池
+# entity：玩家 / 敌人 / 投射物与对象池
 set(SRC_ENTITY
-        源码/实体层/实体.cpp
+        source/entity/实体.cpp
 )
 
-# 通信层：事件总线与订阅者
+# communication：事件总线与订阅者、配置装载
 set(SRC_EVENT
-        源码/通信层/事件总线.cpp
+        source/communication/事件总线.cpp
+        source/communication/配置装载.cpp
 )
 
-# 系统层：战斗 / 武器 / 波次 / 帧推进
+# system：战斗 / 武器 / 波次 / 帧推进
 set(SRC_SYSTEM
-        源码/系统层/战斗系统.cpp
-        源码/系统层/武器.cpp
-        源码/系统层/波次系统.cpp
-        源码/系统层/帧推进.cpp
+        source/system/战斗系统.cpp
+        source/system/武器.cpp
+        source/system/波次系统.cpp
+        source/system/帧推进.cpp
 )
 
-# 表现层：字体 / 渲染器 / 界面
+# presentation：字体 / 渲染器 / 特效 / 界面 / 设置界面 / 控件库实现
 set(SRC_PRESENT
-        源码/表现层/字体.cpp
-        源码/表现层/渲染器.cpp
-        源码/表现层/界面.cpp
+        source/presentation/字体.cpp
+        source/presentation/渲染器.cpp
+        source/presentation/特效.cpp
+        source/presentation/界面.cpp
+        source/presentation/设置界面.cpp
+        source/presentation/控件库实现.cpp
 )
 
-# 应用层：唯一入口与无头自检
+# app：唯一入口与无头自检
 set(SRC_APP
-        源码/应用层/功能自检.cpp
-        源码/应用层/主调函数.cpp
+        source/app/功能自检.cpp
+        source/app/主调函数.cpp
 )
 
 add_executable(stardust_barrage
@@ -135,13 +145,14 @@ add_executable(stardust_barrage
 
 # 分层头文件搜索路径（顺序与架构自下而上一致，便于人工核对层次关系）
 target_include_directories(stardust_barrage PRIVATE
-        源码/基础层
-        源码/世界层
-        源码/实体层
-        源码/通信层
-        源码/系统层
-        源码/表现层
-        源码/应用层
+        source/foundation
+        source/world
+        source/entity
+        source/communication
+        source/system
+        source/presentation
+        source/app
+        "${RAYGUI_ROOT}/src"
 )
 
 # /utf-8：源码与执行字符集统一 UTF-8（本作文件名、标识符、文案均含中文）
@@ -155,3 +166,17 @@ set_target_properties(stardust_barrage PROPERTIES
         OUTPUT_NAME "星屑弹幕"
         RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
 )
+
+# -----------------------------------------------------------------------------
+# 六、运行时资产（assets/config）
+#     引擎 Config_Loader 以"可执行文件所在目录"为配置基目录，
+#     故 assets/ 必须与可执行文件同目录；此处仅在目标缺失时播种默认值，
+#     避免每次重新配置都覆盖玩家已经保存过的设置
+# -----------------------------------------------------------------------------
+
+foreach(config_name Debug Release MinSizeRel RelWithDebInfo)
+        set(asset_root "${CMAKE_BINARY_DIR}/bin/${config_name}/assets")
+        if(NOT EXISTS "${asset_root}/config/设置.json")
+                file(COPY "${CMAKE_SOURCE_DIR}/assets" DESTINATION "${CMAKE_BINARY_DIR}/bin/${config_name}")
+        endif()
+endforeach()
