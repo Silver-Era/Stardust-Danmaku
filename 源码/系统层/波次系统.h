@@ -47,7 +47,7 @@ namespace Gluttonous_Snake
                 void reset(void);
 
         private:
-                //投放一只敌人（位置取屏幕外随机边缘）
+                //投放一只敌人（位置取"当前可视区"外随机边缘，并夹进地图范围）
                 void spawn_one(Entity_Store& store);
 
                 //事件节点

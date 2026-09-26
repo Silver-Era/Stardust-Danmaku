@@ -1,9 +1,9 @@
 #ifndef 星屑弹幕_界面_H
 #define 星屑弹幕_界面_H
 
-#include "前置头文件包含.h"
-#include "公共类型.h"
-#include "常量表.h"
+#include "../基础层/前置头文件包含.h"
+#include "../基础层/公共类型.h"
+#include "../基础层/常量表.h"
 
 /*
 界面
@@ -19,7 +19,8 @@ over --ESC--> menu
 <2>状态切换的判断条件（按键、生命归零）留在主循环中，
    本模块只提供状态读写与画面绘制，不做输入轮询，
    使输入来源唯一，便于将来接入手柄或重放
-<3>文本一律 ASCII（raylib 内置字体不含中文字形）
+<3>文本取自 基础层/界面文案.h，由 表现层/字体.h 绘制；
+   坐标与字号均为设计单位，缩放由 view::ui_camera() 统一承担
 */
 
 namespace Gluttonous_Snake

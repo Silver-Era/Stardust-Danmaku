@@ -16,19 +16,23 @@ World::World(void)
 {
         //设置最小区块边长（覆盖引擎默认值 16）
         manager.set_block_size(setting::tree_block_size);
-        //设置新建树的最小边长（引擎默认 256，不足以覆盖 1280x720）
+        //设置新建树的最小边长（引擎默认 256，远不足以覆盖 6400x3600 的地图）
         manager.set_min_size(setting::tree_min_size);
         //设置树边长上限
         manager.set_max_size(setting::tree_max_size);
 
-        //按视口四角与中心预建树，使整片游玩区域一次落位，
+        //按地图四角与中心预建树，使整片游玩区域一次落位，
         //避免逐帧插入时才触发建树造成首帧抖动
         vector<coord_int> seeds{
-                coord_int{ 64, 64 },
-                coord_int{ setting::view_width - 64, 64 },
-                coord_int{ 64, setting::view_height - 64 },
-                coord_int{ setting::view_width - 64, setting::view_height - 64 },
-                coord_int{ setting::view_width / 2, setting::view_height / 2 }
+                coord_int{ static_cast<int>(-setting::map_half_width) + 64,
+                        static_cast<int>(-setting::map_half_height) + 64 },
+                coord_int{ static_cast<int>(setting::map_half_width) - 64,
+                        static_cast<int>(-setting::map_half_height) + 64 },
+                coord_int{ static_cast<int>(-setting::map_half_width) + 64,
+                        static_cast<int>(setting::map_half_height) - 64 },
+                coord_int{ static_cast<int>(setting::map_half_width) - 64,
+                        static_cast<int>(setting::map_half_height) - 64 },
+                coord_int{ 0, 0 }
         };
         manager.qurdtree_build_smart(seeds);
 }

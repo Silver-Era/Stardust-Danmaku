@@ -11,6 +11,9 @@
 #include "渲染器.h"
 #include "界面.h"
 #include "功能自检.h"
+#include "视口.h"
+#include "字体.h"
+#include "界面文案.h"
 
 /*
 主调函数
@@ -81,12 +84,22 @@ int main(int argc, char** argv)
         }
 
         //---------- 窗口 ----------
-        InitWindow(setting::view_width, setting::view_height, "Stardust Barrage");
-        SetTargetFPS(60);
+        //可缩放 + 垂直同步：窗口大小自适应机制的前置条件
+        SetConfigFlags(FLAG_WINDOW_RESIZABLE | FLAG_VSYNC_HINT);
+
+        //先按设计分辨率建窗，随后由 view::init 按显示器四分之三尺寸调整并居中
+        InitWindow(setting::design_width, setting::design_height, text::game_title);
 
         //禁用 raylib 默认退出键（ESC）：ESC 在本作中另有语义（返回 / 退出菜单项），
         //若保留默认行为，按 ESC 会直接关窗，与界面约定冲突
         SetExitKey(KEY_NULL);
+
+        //视口：按显示器四分之三设窗口并居中，随后加载界面字体
+        view::init();
+        ui_font::load();
+
+        //逻辑帧率上限（与垂直同步互为兜底）
+        SetTargetFPS(60);
 
         //---------- 事件系统（中转站必须先于全部订阅者构造）----------
         engine::Event_Broker broker;
@@ -125,6 +138,11 @@ int main(int argc, char** argv)
 
         while (!quit_requested && !WindowShouldClose())
         {
+                //---------- 窗口尺寸自适应 ----------
+                //每帧检查一次实际尺寸（内部判定是否真的变化），
+                //拖动边缘或最大化后，缩放系数与相机随之更新
+                view::refresh();
+
                 //---------- 输入与逻辑 ----------
                 if (screen.state() == game_state::menu)
                 {
@@ -170,9 +188,10 @@ int main(int argc, char** argv)
                         if (obs_timer >= 1.0f)
                         {
                                 obs_timer -= 1.0f;
-                                cout << format("[obs] enemies {} | projectiles {} | narrow {} | fps {}\n",
+                                cout << format("[obs] enemies {} | projectiles {} | narrow {} | win {}x{} | fps {}\n",
                                         store.enemy_alive(), store.projectile_alive(),
-                                        combat.narrow_tests(), GetFPS());
+                                        combat.narrow_tests(), view::width(), view::height(),
+                                        GetFPS());
                         }
                 }
 
@@ -193,6 +212,9 @@ int main(int argc, char** argv)
 
                 EndDrawing();
         }
+
+        //字体纹理须在关窗之前释放（关窗后 OpenGL 上下文已销毁）
+        ui_font::unload();
 
         CloseWindow();
 

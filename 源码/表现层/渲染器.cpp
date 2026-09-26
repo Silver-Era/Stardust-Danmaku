@@ -1,9 +1,17 @@
 #include "渲染器.h"
 #include "常量表.h"
+#include "界面文案.h"
+#include "视口.h"
+#include "字体.h"
 
 /*
 渲染器实现
 全部绘制为圆/线/矩形基元，不依赖任何图像资源
+
+坐标系约定：
+<1>世界实体与地图边界 → BeginMode2D(view::camera())，坐标为世界单位
+<2>HUD / 提示 / 帧率计数 → BeginMode2D(view::ui_camera())，坐标一律按 1280x720 设计单位
+<3>帧率计数由 raylib 直接画在屏幕像素坐标上（DrawFPS 不吃相机矩阵），故放在最后
 */
 
 using namespace Gluttonous_Snake;
@@ -35,6 +43,23 @@ namespace
         constexpr Color color_text{ 226, 232, 245, 255 };
         //HUD 次文字
         constexpr Color color_text_dim{ 140, 152, 178, 255 };
+        //地图边界线
+        constexpr Color color_border{ 46, 58, 88, 255 };
+}
+
+//HUD 字号（设计单位）
+namespace
+{
+        //得分
+        constexpr float hud_score_size = 30.0f;
+        //波次与击杀
+        constexpr float hud_small_size = 20.0f;
+        //生命数值
+        constexpr float hud_hp_size = 20.0f;
+        //滚动提示
+        constexpr float notice_size = 22.0f;
+        //边距
+        constexpr float hud_margin = 18.0f;
 }
 
 //构造
@@ -43,8 +68,13 @@ Renderer::Renderer(void) = default;
 //绘制游玩画面
 void Renderer::draw_play(const frame_view& view) const
 {
-        //底色
+        //底色（在所有相机之外清屏，避免被相机矩阵二次变换）
         ClearBackground(color_back);
+
+        //---------- 世界层：跟随相机的实体绘制 ----------
+        BeginMode2D(view::camera());
+
+        draw_map_border();
 
         //投射物在最底层，避免遮挡实体轮廓
         if (view.projectiles != nullptr)
@@ -58,9 +88,27 @@ void Renderer::draw_play(const frame_view& view) const
         if (view.hero != nullptr)
                 draw_player(*view.hero);
 
-        //HUD 与提示
+        EndMode2D();
+
+        //---------- 界面层：设计坐标系的 HUD 与提示 ----------
+        BeginMode2D(view::ui_camera());
+
         draw_hud(view);
         draw_notices(view);
+
+        EndMode2D();
+
+        //帧率计数直接画在屏幕像素坐标上（放最后，与相机无关）
+        DrawFPS(view::width() - 96, 14);
+}
+
+//绘制地图边界
+void Renderer::draw_map_border(void) const
+{
+        //以原点为中心的四边矩形边框（世界坐标）
+        DrawRectangleLinesEx(Rectangle{ -setting::map_half_width, -setting::map_half_height,
+                setting::map_half_width * 2.0f, setting::map_half_height * 2.0f }, 4.0f,
+                color_border);
 }
 
 //绘制玩家
@@ -131,22 +179,28 @@ void Renderer::draw_projectiles(vector<projectile>& list) const
 //绘制 HUD
 void Renderer::draw_hud(const frame_view& view) const
 {
+        //布局高（设计单位，恒等于设计高；HUD 纵向定位据此而来）
+        float layout_h = view::layout_height();
+
         //得分（左上）
-        DrawText(TextFormat("SCORE %d", view.score), 18, 14, 30, color_text);
+        ui_font::draw(TextFormat(text::hud_score, view.score), hud_margin, 14.0f,
+                hud_score_size, color_text);
 
         //波次与击杀（得分下方）
-        DrawText(TextFormat("WAVE %d", view.wave), 18, 52, 20, color_text_dim);
-        DrawText(TextFormat("KILLS %d", view.kills), 18, 78, 20, color_text_dim);
+        ui_font::draw(TextFormat(text::hud_wave, view.wave), hud_margin, 52.0f,
+                hud_small_size, color_text_dim);
+        ui_font::draw(TextFormat(text::hud_kills, view.kills), hud_margin, 78.0f,
+                hud_small_size, color_text_dim);
 
         //生命条（左下）
         const player* hero = view.hero;
         if (hero != nullptr)
         {
-                //条体尺寸
-                constexpr int bar_width = 260;
-                constexpr int bar_height = 18;
-                constexpr int bar_x = 18;
-                int bar_y = setting::view_height - bar_height - 18;
+                //条体尺寸（设计单位）
+                constexpr float bar_width = 260.0f;
+                constexpr float bar_height = 18.0f;
+                float bar_x = hud_margin;
+                float bar_y = layout_h - bar_height - hud_margin;
 
                 //剩余比例（分母恒为正）
                 float ratio = (hero->max_hp > 0)
@@ -156,18 +210,18 @@ void Renderer::draw_hud(const frame_view& view) const
                         ratio = 0.0f;
 
                 //底槽与前景
-                DrawRectangle(bar_x, bar_y, bar_width, bar_height, color_hp_back);
-                DrawRectangle(bar_x, bar_y, static_cast<int>(bar_width * ratio), bar_height,
+                DrawRectangle(static_cast<int>(bar_x), static_cast<int>(bar_y),
+                        static_cast<int>(bar_width), static_cast<int>(bar_height), color_hp_back);
+                DrawRectangle(static_cast<int>(bar_x), static_cast<int>(bar_y),
+                        static_cast<int>(bar_width * ratio), static_cast<int>(bar_height),
                         color_hp_front);
-                DrawRectangleLines(bar_x, bar_y, bar_width, bar_height, color_text_dim);
+                DrawRectangleLines(static_cast<int>(bar_x), static_cast<int>(bar_y),
+                        static_cast<int>(bar_width), static_cast<int>(bar_height), color_text_dim);
 
                 //数值
-                DrawText(TextFormat("HP %d / %d", hero->hp, hero->max_hp), bar_x,
-                        bar_y - 24, 20, color_text);
+                ui_font::draw(TextFormat(text::hud_hp, hero->hp, hero->max_hp), bar_x,
+                        bar_y - 26.0f, hud_hp_size, color_text);
         }
-
-        //帧率（右上）
-        DrawFPS(setting::view_width - 96, 14);
 }
 
 //绘制滚动提示
@@ -176,8 +230,9 @@ void Renderer::draw_notices(const frame_view& view) const
         if (view.notices == nullptr)
                 return;
 
-        //自右上角向下排列
-        int y = 52;
+        //自右上角向下排列（设计单位）
+        float right_x = view::layout_width() - hud_margin;
+        float y = 52.0f;
 
         for (const Hud_Notice::notice& item : *view.notices)
         {
@@ -190,11 +245,8 @@ void Renderer::draw_notices(const frame_view& view) const
                         tone = Color{ level, level, level, 255 };
                 }
 
-                //右对齐：按字号估算文本宽度
-                constexpr int font_size = 22;
-                int text_width = MeasureText(item.text.c_str(), font_size);
-                DrawText(item.text.c_str(), setting::view_width - text_width - 18, y, font_size, tone);
+                ui_font::draw_right(item.text.c_str(), right_x, y, notice_size, tone);
 
-                y += font_size + 6;
+                y += notice_size + 6.0f;
         }
 }

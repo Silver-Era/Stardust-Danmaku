@@ -1,5 +1,6 @@
 #include "事件总线.h"
 #include "常量表.h"
+#include "界面文案.h"
 
 /*
 事件总线实现
@@ -262,14 +263,20 @@ namespace Gluttonous_Snake
                 if (evt->tag == event_tag_death)
                 {
                         if (evt->config.value("target_kind", string("normal")) == "elite")
-                                push("ELITE DOWN");
+                                push(text::notice_elite_down);
                 }
                 //波次事件：提示新一波来袭
                 else if (evt->tag == event_tag_wave)
-                        push(format("WAVE {} INCOMING", evt->config.value("wave", 0)));
+                {
+                        push(TextFormat(text::notice_wave, static_cast<int>(
+                                evt->config.value("wave", 0))));
+                }
                 //受击事件：提示剩余生命
                 else if (evt->tag == event_tag_hurt)
-                        push(format("HIT! HP {}", evt->config.value("hp", 0)));
+                {
+                        push(TextFormat(text::notice_hurt, static_cast<int>(
+                                evt->config.value("hp", 0))));
+                }
         }
 
         //追加提示

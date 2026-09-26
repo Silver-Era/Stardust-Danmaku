@@ -1,10 +1,10 @@
 #ifndef 星屑弹幕_渲染器_H
 #define 星屑弹幕_渲染器_H
 
-#include "前置头文件包含.h"
-#include "公共类型.h"
-#include "实体.h"
-#include "事件总线.h"
+#include "../基础层/前置头文件包含.h"
+#include "../基础层/公共类型.h"
+#include "../实体层/实体.h"
+#include "../通信层/事件总线.h"
 
 /*
 渲染器
@@ -14,10 +14,12 @@
 <1>本模块只读实体与统计，不修改任何游戏状态，不持有任何系统对象的引用
 <2>绘制所需数据由调用方以 frame_view 一次性传入，渲染器不认识 World / Event_Broker，
    保证渲染层与逻辑层单向依赖
-<3>文本一律 ASCII：raylib 内置位图字体只含 ASCII 字形，中文会被替换为 '?'
+<3>文本一律取自 基础层/界面文案.h，并由 表现层/字体.h 绘制（微软雅黑，含中文字形）
 <4>容器形参为非 const 引用而非 const 引用，原因是引擎 Object::valid() 未加 const
    （引擎文档已记为已知缺口），无法对 const 实体判定有效性；
    本模块以"只读约定"代替语言层面的 const 保护（见下方 frame_view 说明）
+<5>两套相机：世界实体走 view::camera()（跟随玩家），HUD 与提示走 view::ui_camera()，
+   故界面坐标一律按 1280x720 的设计单位书写，窗口缩放由视口统一承担
 */
 
 namespace Gluttonous_Snake
@@ -53,6 +55,8 @@ namespace Gluttonous_Snake
                 void draw_play(const frame_view& view) const;
 
         private:
+                //绘制地图边界（世界坐标；供玩家判断"离边缘还有多远"）
+                void draw_map_border(void) const;
                 //绘制玩家（无敌期闪烁）
                 void draw_player(const player& hero) const;
                 //绘制敌人（受击闪白）

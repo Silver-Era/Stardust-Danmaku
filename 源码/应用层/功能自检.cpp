@@ -176,8 +176,8 @@ namespace
                 Entity_Store store;
                 Weapon_System weapon;
 
-                //玩家右侧 100 像素处放一只小兵（射程 420 内）
-                uint64_t foe_id = store.spawn_enemy({ 740.0f, 360.0f }, { 0.0f, 0.0f },
+                //玩家（开局位于地图中心 0,0）右侧 300 像素处放一只小兵（射程 420 内）
+                uint64_t foe_id = store.spawn_enemy({ 300.0f, 0.0f }, { 0.0f, 0.0f },
                         enemy_kind::normal);
                 if (store.enemy_at(foe_id) == nullptr)
                         return false;
@@ -195,7 +195,7 @@ namespace
 
                 //---------- 精英环形弹幕 ----------
                 Entity_Store elite_store;
-                uint64_t elite_id = elite_store.spawn_enemy({ 640.0f, 360.0f }, { 0.0f, 0.0f },
+                uint64_t elite_id = elite_store.spawn_enemy({ 200.0f, 0.0f }, { 0.0f, 0.0f },
                         enemy_kind::elite);
                 enemy* elite = elite_store.enemy_at(elite_id);
                 if (elite == nullptr)
@@ -486,12 +486,11 @@ int Gluttonous_Snake::soak::run(int seconds)
         int restart_num = 0;
         float elapsed = 0.0f;
 
-        //脚本走位：绕视口中心做椭圆巡航，避免站桩被围死
+        //脚本走位：绕地图中心（原点）做椭圆巡航，避免站桩被围死
         //（压测需要持续生存以累积实体规模；走位只影响存活，不影响被测帧序）
         auto scripted_dir = [&](void) -> vec2
         {
-                vec2 target{ setting::view_width * 0.5f + cos(elapsed * 1.1f) * 420.0f,
-                        setting::view_height * 0.5f + sin(elapsed * 1.1f) * 260.0f };
+                vec2 target{ cos(elapsed * 1.1f) * 420.0f, sin(elapsed * 1.1f) * 260.0f };
                 return target - store.hero().pos;
         };
 

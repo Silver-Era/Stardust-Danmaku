@@ -1,9 +1,9 @@
 #ifndef 星屑弹幕_实体_H
 #define 星屑弹幕_实体_H
 
-#include "前置头文件包含.h"
-#include "公共类型.h"
-#include "常量表.h"
+#include "../基础层/前置头文件包含.h"
+#include "../基础层/公共类型.h"
+#include "../基础层/常量表.h"
 
 /*
 实体
@@ -19,6 +19,8 @@
 <3>容器稳定性：unload 不擦除 vector 元素（仅置无效 + 回收索引槽），
    但 build 可能 push_back 触发扩容使既有迭代器/引用失效，
    故本模块统一"先按索引遍历、收集待卸载编号，遍历结束后再统一卸载"
+<4>坐标原点即地图中心：地图放大后仍以 (0,0) 为中心、四边对称，
+   故钳制与回收条件一律写"绝对值超过地图半宽/半高"，与相机无需再互相换算
 */
 
 namespace Gluttonous_Snake
@@ -30,8 +32,8 @@ namespace Gluttonous_Snake
         //玩家（不可入池，全场唯一）
         struct player
         {
-                //位置
-                vec2 pos{ setting::view_width * 0.5f, setting::view_height * 0.5f };
+                //位置（地图中心为原点，玩家自地图中心开局）
+                vec2 pos{ 0.0f, 0.0f };
                 //半径
                 float radius = setting::player_radius;
                 //当前生命

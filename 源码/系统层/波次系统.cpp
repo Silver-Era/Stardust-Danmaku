@@ -1,5 +1,6 @@
 #include "波次系统.h"
 #include "常量表.h"
+#include "视口.h"
 
 /*
 波次系统实现
@@ -95,31 +96,45 @@ void Wave_System::reset(void)
 //投放一只敌人
 void Wave_System::spawn_one(Entity_Store& store)
 {
+        //本帧可视区（以相机焦点为中心）：出生点一律贴着"当前画面"外沿，
+        //而不是贴着固定的设计分辨率——地图放大五倍且相机跟随之后，
+        //若仍按固定尺寸投放，玩家走到地图别处就会看不到任何新敌人
+        const vec2& center = view::focus();
+        float half_w = view::visible_half_width();
+        float half_h = view::visible_half_height();
+
         //随机选一条屏幕外边缘（0 上 / 1 下 / 2 左 / 3 右）
         int edge = static_cast<int>(rng(0, 3));
 
-        //边缘上的随机游走坐标
-        float along_x = static_cast<float>(rng(0, setting::view_width));
-        float along_y = static_cast<float>(rng(0, setting::view_height));
+        //边缘上的随机游走坐标（相对相机焦点）
+        float along_x = center.x + static_cast<float>(rng(
+                -static_cast<int64_t>(half_w), static_cast<int64_t>(half_w)));
+        float along_y = center.y + static_cast<float>(rng(
+                -static_cast<int64_t>(half_h), static_cast<int64_t>(half_h)));
 
-        //按边缘合成出生点：整体落在视口外一个余量处，
+        //按边缘合成出生点：整体落在可视区外一个余量处，
         //使敌人从画面外"走"进来而不是凭空出现
         vec2 pos{};
         switch (edge)
         {
         case 0:
-                pos = { along_x, -setting::spawn_margin };
+                pos = { along_x, center.y - half_h - setting::spawn_margin };
                 break;
         case 1:
-                pos = { along_x, static_cast<float>(setting::view_height) + setting::spawn_margin };
+                pos = { along_x, center.y + half_h + setting::spawn_margin };
                 break;
         case 2:
-                pos = { -setting::spawn_margin, along_y };
+                pos = { center.x - half_w - setting::spawn_margin, along_y };
                 break;
         default:
-                pos = { static_cast<float>(setting::view_width) + setting::spawn_margin, along_y };
+                pos = { center.x + half_w + setting::spawn_margin, along_y };
                 break;
         }
+
+        //夹进地图：相机贴住地图边缘时，"画面外"已在地图之外，
+        //此时敌人改为从地图边界上走入场内（否则会出生在地图外并立刻被回收）
+        pos.x = clamp(pos.x, -setting::map_half_width, setting::map_half_width);
+        pos.y = clamp(pos.y, -setting::map_half_height, setting::map_half_height);
 
         //掷骰决定是否为精英（万分位精度足以表达个位数百分比）
         bool elite = rng(0, 9999) < static_cast<int64_t>(setting::elite_chance * 10000.0f);

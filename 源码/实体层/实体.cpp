@@ -277,11 +277,11 @@ void Entity_Store::advance(float dt)
                 //存活时间衰减
                 p.life -= dt;
 
-                //超时或飞出视口外余量即回收
-                bool out_of_range = p.pos.x < -setting::spawn_margin * 4.0f ||
-                        p.pos.x > setting::view_width + setting::spawn_margin * 4.0f ||
-                        p.pos.y < -setting::spawn_margin * 4.0f ||
-                        p.pos.y > setting::view_height + setting::spawn_margin * 4.0f;
+                //超时或飞出地图外余量即回收
+                bool out_of_range = p.pos.x < -setting::map_half_width - setting::spawn_margin * 4.0f ||
+                        p.pos.x > setting::map_half_width + setting::spawn_margin * 4.0f ||
+                        p.pos.y < -setting::map_half_height - setting::spawn_margin * 4.0f ||
+                        p.pos.y > setting::map_half_height + setting::spawn_margin * 4.0f;
 
                 if (p.life <= 0.0f || out_of_range)
                         dead_projectiles.push_back(p.ID());

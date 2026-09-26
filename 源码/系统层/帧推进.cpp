@@ -1,5 +1,6 @@
 #include "帧推进.h"
 #include "常量表.h"
+#include "视口.h"
 
 /*
 帧推进实现
@@ -23,16 +24,17 @@ void Gluttonous_Snake::advance_play_frame(World& world, Entity_Store& store,
         if (move_dir.length_sq() > 0.0f)
                 hero.pos += vec_normalize(move_dir) * (setting::player_speed * dt);
 
-        //钳制在视口内（按半径内缩，保证本体不出画）
+        //钳制在地图内（按半径内缩，保证本体不出界；地图以原点为中心，四边对称）
         float radius = hero.radius;
-        if (hero.pos.x < radius)
-                hero.pos.x = radius;
-        if (hero.pos.x > setting::view_width - radius)
-                hero.pos.x = setting::view_width - radius;
-        if (hero.pos.y < radius)
-                hero.pos.y = radius;
-        if (hero.pos.y > setting::view_height - radius)
-                hero.pos.y = setting::view_height - radius;
+        float limit_x = setting::map_half_width - radius;
+        float limit_y = setting::map_half_height - radius;
+        hero.pos.x = clamp(hero.pos.x, -limit_x, limit_x);
+        hero.pos.y = clamp(hero.pos.y, -limit_y, limit_y);
+
+        //相机跟随：玩家未靠近地图边缘时相机焦点即玩家本身（玩家恒居屏幕中心），
+        //贴边后焦点被地图边界拦住，玩家随之离开屏幕中心——视角锁定即在此取消
+        //注意：必须在波次投放之前调用，投放要按"本帧相机可见区"决定出生位置
+        view::follow(hero.pos);
 
         //----- <2> 位移与计时器推进（含精英弹幕发射、越界弹丸回收）-----
         store.advance(dt);
