@@ -17,8 +17,10 @@
    使刷怪投放贴着画面外沿进行，而不再依赖固定的设计分辨率
 
 两套相机：
-<1>世界相机 camera()：游玩画面用，offset 为屏幕中心，zoom 为缩放系数
-<2>界面相机 ui_camera()：HUD 与菜单用，把"设计坐标系"整体映射到屏幕，
+<1>世界相机 camera()：游玩画面用，为 2.5D 的"透视倾斜相机"（Camera3D），
+   地面取 y=0 平面、游戏 (x, y) 映射到 (x, 0, y)，3D 的 y 轴为高度；
+   相机的离地高度与后退距离由"目标纵向可视半高"按常量表的俯仰角与视场角反解
+<2>界面相机 ui_camera()：HUD 与菜单用（仍为 Camera2D），把"设计坐标系"整体映射到屏幕，
    故界面代码一律按 1280x720 的设计单位书写，无需逐处乘以缩放
 
 无头模式（--self-test / --soak）不调用 init：
@@ -51,7 +53,8 @@ namespace Stardust_Barrage::view
         float scale(void);
 
         //世界缩放系数 = 界面缩放 x 设置的视野缩放
-        //（视野缩放只影响游玩画面看到的范围，不影响 HUD 与菜单尺寸）
+        //（视野缩放只影响游玩画面看到的范围，不影响 HUD 与菜单尺寸；
+        // 2.5D 下该系数仍是"表现层世界单位 <-> 屏幕像素"的唯一换算口径）
         float world_scale(void);
 
         //布局宽（设计单位，随窗口纵横比变化）
@@ -59,14 +62,14 @@ namespace Stardust_Barrage::view
         //布局高（设计单位，恒等于设计高）
         float layout_height(void);
 
-        //世界相机
-        const Camera2D& camera(void);
+        //世界相机（2.5D 透视倾斜）
+        const Camera3D& camera(void);
         //界面相机
         const Camera2D& ui_camera(void);
 
-        //可视区半宽（世界单位）
+        //可视区半宽（世界单位，地面平面上取保守大值）
         float visible_half_width(void);
-        //可视区半高（世界单位）
+        //可视区半高（世界单位，地面平面上取保守大值）
         float visible_half_height(void);
 
         //相机焦点（可视区中心，世界坐标）

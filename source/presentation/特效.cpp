@@ -8,9 +8,10 @@
 全部为圆 / 线基元与加性混合，不依赖任何图像资源
 
 坐标约定：
-<1>draw_background / draw_glow / draw_world 由渲染器在 world 相机内调用，坐标为世界单位
+<1>draw_background / draw_glow / draw_world 由渲染器在 world 相机内调用，坐标为世界单位；
+   世界为 2.5D 三维呈现：游戏 (x, y) 映射到 3D (x, 0, y)，地面平面为 y=0，3D 的 y 轴为高度
 <2>draw_flash 由渲染器在 ui_camera 内调用，坐标按 1280x720 设计单位
-<3>shake_offset 输出屏幕像素偏移，由渲染器叠加到相机 offset 上
+<3>shake_offset 输出屏幕像素偏移，由渲染器换算为世界位移后平移世界相机位姿
 
 容量上限：粒子与冲击环均设硬上限，超出即丢弃新请求，
 避免长时间游玩后粒子堆积拖慢帧率（表现层不该影响逻辑帧稳定性）
@@ -137,29 +138,33 @@ void Effects::reset(void)
         flash_time = 0.0f;
 }
 
-//绘制背景（星空与网格）
+//绘制背景（地面网格与星空）
 void Effects::draw_background(void) const
 {
         //---------- 网格：每 200 世界单位一条，极暗，只提供空间尺度参照 ----------
         constexpr float grid_step = 200.0f;
+        //网格贴地铺设（地面平面为 y=0）
+        constexpr float grid_y = 0.0f;
 
         for (float x = -setting::map_half_width; x <= setting::map_half_width; x += grid_step)
-                DrawLineV(Vector2{ x, -setting::map_half_height },
-                        Vector2{ x, setting::map_half_height }, color_grid);
+                DrawLine3D(Vector3{ x, grid_y, -setting::map_half_height },
+                        Vector3{ x, grid_y, setting::map_half_height }, color_grid);
 
         for (float y = -setting::map_half_height; y <= setting::map_half_height; y += grid_step)
-                DrawLineV(Vector2{ -setting::map_half_width, y },
-                        Vector2{ setting::map_half_width, y }, color_grid);
+                DrawLine3D(Vector3{ -setting::map_half_width, grid_y, y },
+                        Vector3{ setting::map_half_width, grid_y, y }, color_grid);
 
         //---------- 星空：加性混合，亮度随时间轻微起伏 ----------
         float now = static_cast<float>(GetTime());
+        //星点略离地，避免与网格线同面导致的深度闪烁
+        float star_y = setting::star_render_height;
 
         BeginBlendMode(BLEND_ADDITIVE);
 
         for (const star& s : star_list)
         {
                 float twinkle = 0.7f + 0.3f * sinf(now * 1.6f + s.phase);
-                DrawCircleV(Vector2{ s.pos.x, s.pos.y }, s.size,
+                DrawPoint3D(Vector3{ s.pos.x, star_y, s.pos.y },
                         Color{ color_star.r, color_star.g, color_star.b,
                                 static_cast<unsigned char>(s.level * twinkle) });
         }
@@ -172,6 +177,8 @@ void Effects::draw_glow(vector<projectile>& list) const
 {
         //拖尾开关（逐帧现取，设置一改下一帧即变）
         bool trail_on = config::get().render.bullet_trail;
+        //弹体离地高度（与渲染器的本体球一致，光晕须与本体同心）
+        float shot_y = setting::projectile_render_height;
 
         BeginBlendMode(BLEND_ADDITIVE);
 
@@ -184,13 +191,15 @@ void Effects::draw_glow(vector<projectile>& list) const
                 bool player_side = (shot.owner == bullet_owner::player);
                 Color core = player_side ? color_shot_player : color_shot_enemy;
 
-                //光晕：两层递减，形成中心亮、外围弥散的发光感
-                DrawCircleV(Vector2{ shot.pos.x, shot.pos.y }, shot.radius * 3.4f,
-                        fade(core, 0.20f));
-                DrawCircleV(Vector2{ shot.pos.x, shot.pos.y }, shot.radius * 1.9f,
-                        fade(core, 0.45f));
+                /*
+                光晕：一层比本体更大的加性球壳，由渲染器在本体之后调用。
+                球壳近半面比本体更靠近相机，能通过深度测试并加性覆盖在本体上形成泛光；
+                远半面被本体挡住，故不会因"同心嵌套"而糊成一团
+                */
+                DrawSphereEx(Vector3{ shot.pos.x, shot_y, shot.pos.y }, shot.radius * 2.2f,
+                        4, 4, fade(core, 0.24f));
 
-                //拖尾：沿速度反方向拖出一条渐隐线
+                //拖尾：沿速度反方向拖出一条渐隐的三维直线
                 if (!trail_on)
                         continue;
 
@@ -199,13 +208,13 @@ void Effects::draw_glow(vector<projectile>& list) const
                         continue;
 
                 float length = player_side ? 28.0f : 18.0f;
-                Vector2 head{ shot.pos.x, shot.pos.y };
-                Vector2 tail{ shot.pos.x - shot.vel.x / speed * length,
+                Vector3 head{ shot.pos.x, shot_y, shot.pos.y };
+                Vector3 tail{ shot.pos.x - shot.vel.x / speed * length, shot_y,
                         shot.pos.y - shot.vel.y / speed * length };
-                Vector2 mid{ (tail.x + head.x) * 0.5f, (tail.y + head.y) * 0.5f };
+                Vector3 mid{ (tail.x + head.x) * 0.5f, shot_y, (tail.z + head.z) * 0.5f };
 
-                DrawLineEx(tail, mid, shot.radius * 1.7f, fade(core, 0.22f));
-                DrawLineEx(mid, head, shot.radius * 1.1f, fade(core, 0.50f));
+                DrawLine3D(tail, mid, fade(core, 0.22f));
+                DrawLine3D(mid, head, fade(core, 0.50f));
         }
 
         EndBlendMode();
@@ -216,26 +225,29 @@ void Effects::draw_world(void) const
 {
         BeginBlendMode(BLEND_ADDITIVE);
 
-        //冲击环：由内向外扩散，随寿命淡出
+        //冲击环：贴地由内向外扩散，随寿命淡出
         for (const ring& r : ring_list)
         {
                 float k = r.life / r.max_life;
                 float radius = r.radius_end * (0.15f + 0.85f * (1.0f - k));
+                Vector3 center{ r.pos.x, setting::ground_ring_height, r.pos.y };
 
-                DrawCircleLinesV(Vector2{ r.pos.x, r.pos.y }, radius, fade(r.color, k));
+                //DrawCircle3D 在 XY 平面生成圆，绕 X 轴转 90 度即平铺于地面
+                DrawCircle3D(center, radius, Vector3{ 1.0f, 0.0f, 0.0f }, 90.0f,
+                        fade(r.color, k));
 
                 //较厚的环补一圈内线，形成"光带"而非单线
                 if (r.thickness > 2.5f)
-                        DrawCircleLinesV(Vector2{ r.pos.x, r.pos.y },
-                                radius - r.thickness * 0.5f, fade(r.color, k * 0.5f));
+                        DrawCircle3D(center, radius - r.thickness * 0.5f,
+                                Vector3{ 1.0f, 0.0f, 0.0f }, 90.0f, fade(r.color, k * 0.5f));
         }
 
-        //粒子：随寿命缩小并淡出
+        //粒子：悬空的发光小球，随寿命缩小并淡出（与地面冲击环拉开层次）
         for (const particle& p : particle_list)
         {
                 float k = p.life / p.max_life;
-                DrawCircleV(Vector2{ p.pos.x, p.pos.y }, p.size * (0.45f + 0.55f * k),
-                        fade(p.color, k));
+                DrawSphereEx(Vector3{ p.pos.x, setting::particle_render_height, p.pos.y },
+                        p.size * (0.45f + 0.55f * k), 4, 4, fade(p.color, k));
         }
 
         EndBlendMode();

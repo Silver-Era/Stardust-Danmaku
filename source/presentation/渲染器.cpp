@@ -7,17 +7,23 @@
 
 /*
 渲染器实现
-全部绘制为圆/线/矩形基元，不依赖任何图像资源
+世界图层以 2.5D 三维基元绘制（球 / 柱 / 地面圆环 / 地面光池），不依赖任何图像资源
 
 坐标系约定：
-<1>世界实体与地图边界 → BeginMode2D(渲染用相机)，坐标为世界单位；
-   该相机为 view::camera() 的副本，额外叠加特效模块给出的震动偏移
+<1>世界实体与地图边界 → BeginMode3D(view::camera())，相机为 2.5D 透视倾斜，
+   游戏世界 (x, y) 映射到 3D (x, 0, y)：地面平面为 y=0，3D 的 y 轴为高度；
+   该相机为 view::camera() 的副本，额外叠加特效模块给出的震动偏移（换算为世界单位）
 <2>HUD / 提示 / 受击红闪 → BeginMode2D(view::ui_camera())，坐标一律按 1280x720 设计单位
 <3>帧率计数由 raylib 直接画在屏幕像素坐标上（DrawFPS 不吃相机矩阵），故放在最后
 
 绘制层次（自下而上）：
-背景星空与网格 → 地图边界 → 投射物光晕拖尾 → 投射物本体 → 敌人 → 玩家
+背景星空与网格 → 地图边界 → 投射物本体 → 投射物泛光拖尾 → 敌人 → 玩家
 → 粒子与冲击环 → HUD → 滚动提示 → 受击红闪 → 帧率计数
+
+深度要点（3D 下易踩）：
+raylib 的三维基元不带法线光照，且开启深度测试；"同心嵌套"的几何体（外圈光晕包住本体）
+会被更近的外层表面遮挡，故本模块的地面光晕一律改为**贴地面偏移**的光池与光带，
+不与本体柱 / 球在深度上重叠
 */
 
 using namespace Stardust_Barrage;
@@ -81,6 +87,40 @@ namespace
         }
 }
 
+//2.5D 三维绘制辅助（游戏 (x, y) 映射到 3D (x, 0, y)，地面为 y=0）
+namespace
+{
+        //地面水平圆环（射线基元，用于描边与光环；厚度由多圈同心圆近似）
+        inline void draw_ground_ring(const vec2& pos, float radius, float thickness, Color color)
+        {
+                Vector3 center{ pos.x, setting::ground_ring_height, pos.y };
+
+                //DrawCircle3D 在 XY 平面生成圆，绕 X 轴转 90 度即平铺于地面
+                DrawCircle3D(center, radius, Vector3{ 1.0f, 0.0f, 0.0f }, 90.0f, color);
+
+                //较厚的环再补一圈内线，形成"光带"而非单线
+                if (thickness > 2.5f)
+                        DrawCircle3D(center, radius - thickness * 0.5f,
+                                Vector3{ 1.0f, 0.0f, 0.0f }, 90.0f,
+                                Color{ color.r, color.g, color.b,
+                                        static_cast<unsigned char>(color.a * 0.5f) });
+        }
+
+        //地面光池（极扁的圆柱即实心圆盘，贴地铺开；不与本体几何在深度上重叠）
+        //分段数刻意取低：光池数量与敌人同阶，圆柱每段的顶点开销是实打实的
+        inline void draw_ground_pool(const vec2& pos, float radius, Color color)
+        {
+                DrawCylinderEx(Vector3{ pos.x, 0.2f, pos.y }, Vector3{ pos.x, 0.6f, pos.y },
+                        radius, radius, 12, color);
+        }
+
+        //地面光带（贴地的水平四边形，用于地图边界内侧的加性能量感）
+        inline void draw_ground_band(const vec2& center, float width, float depth, Color color)
+        {
+                DrawPlane(Vector3{ center.x, 0.3f, center.y }, Vector2{ width, depth }, color);
+        }
+}
+
 //HUD 字号（设计单位）
 namespace
 {
@@ -123,25 +163,46 @@ void Renderer::draw_play(const frame_view& view) const
 
         //---------- world：跟随相机的实体绘制 ----------
         //取相机副本并叠加震动偏移：不修改 view 模块持有的相机，保证逻辑层不受表现影响
-        Camera2D cam = view::camera();
+        Camera3D cam = view::camera();
         vec2 shake = effects.shake_offset();
-        cam.offset.x += shake.x;
-        cam.offset.y += shake.y;
 
-        BeginMode2D(cam);
+        /*
+        震动偏移来自特效模块，量纲为屏幕像素；3D 相机没有 offset 字段可叠加，
+        故改把震动作用到相机的位姿上：按世界缩放反算出世界位移后同时平移
+        机位与注视点，视线方向不变，画面整体平移的观感与 2D 版一致
+        */
+        float world_scale = view::world_scale();
+        if (world_scale > 0.0f)
+        {
+                float inv_scale = 1.0f / world_scale;
+
+                //屏幕向右的位移对应世界 +x，屏幕向下的位移对应世界 +y（即 3D 的 +z）
+                float shift_x = shake.x * inv_scale;
+                float shift_z = shake.y * inv_scale;
+
+                cam.position.x += shift_x;
+                cam.position.z += shift_z;
+                cam.target.x += shift_x;
+                cam.target.z += shift_z;
+        }
+
+        BeginMode3D(cam);
 
         //背景在最底层
         effects.draw_background();
 
         draw_map_border();
 
-        //投射物光晕与拖尾（本体的发光底衬，须先于实体本体绘制）
-        if (view.projectiles != nullptr)
-                effects.draw_glow(*view.projectiles);
-
         //投射物本体
         if (view.projectiles != nullptr)
                 draw_projectiles(*view.projectiles);
+
+        /*
+        投射物泛光与拖尾
+        3D 下"底衬"式光晕会被本体的深度遮挡，故改为在本体之后叠加加性球壳与拖尾线
+        */
+        if (view.projectiles != nullptr)
+                effects.draw_glow(*view.projectiles);
 
         //敌人
         if (view.enemies != nullptr)
@@ -154,7 +215,7 @@ void Renderer::draw_play(const frame_view& view) const
         //粒子与冲击环压在实体之上，避免被实体轮廓遮挡
         effects.draw_world();
 
-        EndMode2D();
+        EndMode3D();
 
         //---------- 界面层：设计坐标系的 HUD 与提示 ----------
         BeginMode2D(view::ui_camera());
@@ -175,21 +236,48 @@ void Renderer::draw_play(const frame_view& view) const
 //绘制地图边界
 void Renderer::draw_map_border(void) const
 {
-        //以原点为中心的四边矩形边框（世界坐标）
-        float w = setting::map_half_width * 2.0f;
-        float h = setting::map_half_height * 2.0f;
-        Rectangle frame{ -setting::map_half_width, -setting::map_half_height, w, h };
+        //以原点为中心的四边矩形边框（世界坐标；y 取略高于地面以压住网格线）
+        float hw = setting::map_half_width;
+        float hh = setting::map_half_height;
+        constexpr float line_h = 2.0f;
 
-        //内侧光带：加性混合的粗线，使边界像"能量墙"而非一条死线
+        //四角点，按逆时针排列，相邻两点构成一条边
+        Vector3 corner[4] = {
+                Vector3{ -hw, line_h, -hh },
+                Vector3{ hw, line_h, -hh },
+                Vector3{ hw, line_h, hh },
+                Vector3{ -hw, line_h, hh }
+        };
+
+        //内侧光带：贴地的加性光条，使边界像"能量墙"而非一条死线
+        constexpr float band_width = 26.0f;
+        float band_inset = band_width * 0.5f;
         BeginBlendMode(BLEND_ADDITIVE);
-        DrawRectangleLinesEx(frame, 12.0f, fade_glow(color_border_glow, 0.10f));
+        draw_ground_band(vec2{ 0.0f, -hh + band_inset }, hw * 2.0f, band_width,
+                fade_glow(color_border_glow, 0.10f));
+        draw_ground_band(vec2{ 0.0f, hh - band_inset }, hw * 2.0f, band_width,
+                fade_glow(color_border_glow, 0.10f));
+        draw_ground_band(vec2{ -hw + band_inset, 0.0f }, band_width, hh * 2.0f,
+                fade_glow(color_border_glow, 0.10f));
+        draw_ground_band(vec2{ hw - band_inset, 0.0f }, band_width, hh * 2.0f,
+                fade_glow(color_border_glow, 0.10f));
         EndBlendMode();
 
-        //外层亮线 + 内层暗线：双层勾边让边界更利落
-        DrawRectangleLinesEx(frame, 4.0f, color_border);
-        DrawRectangleLinesEx(Rectangle{ -setting::map_half_width + 3.0f,
-                -setting::map_half_height + 3.0f, w - 6.0f, h - 6.0f }, 1.5f,
-                color_border_inner);
+        //外层亮线：细圆柱沿四条边铺设，在任何俯仰角下都有稳定可见的粗细
+        for (int i = 0; i < 4; i++)
+                DrawCylinderEx(corner[i], corner[(i + 1) % 4], 3.0f, 3.0f, 6, color_border);
+
+        //内层暗线：整体内移少许，双层勾边让边界更利落
+        constexpr float inner_inset = 3.0f;
+        Vector3 inner[4] = {
+                Vector3{ -hw + inner_inset, line_h, -hh + inner_inset },
+                Vector3{ hw - inner_inset, line_h, -hh + inner_inset },
+                Vector3{ hw - inner_inset, line_h, hh - inner_inset },
+                Vector3{ -hw + inner_inset, line_h, hh - inner_inset }
+        };
+        for (int i = 0; i < 4; i++)
+                DrawCylinderEx(inner[i], inner[(i + 1) % 4], 1.5f, 1.5f, 6,
+                        color_border_inner);
 }
 
 //绘制玩家
@@ -209,23 +297,32 @@ void Renderer::draw_player(const player& hero) const
 
         Vector2 center{ hero.pos.x, hero.pos.y };
 
-        //瞄准指示线（当前朝向）
-        Vector2 aim_end{ hero.pos.x + hero.aim.x * 30.0f, hero.pos.y + hero.aim.y * 30.0f };
-        DrawLineV(center, aim_end, color_aim);
+        /*
+        绘制顺序自下而上：地面光池与光环先落地，再画瞄准线、本体球与顶盖高光
+        地面元素贴地铺开，与悬空的本体球在深度上不重叠，不会被球面遮挡
+        */
+        float body_r = hero.radius * 1.35f;
+        float body_y = setting::hero_render_height;
 
-        //发光：加性外晕，使玩家在密集敌群中始终显眼
+        //地面发光池与描边环（加性，使玩家在密集敌群中始终显眼）
         BeginBlendMode(BLEND_ADDITIVE);
-        DrawCircleV(center, hero.radius * 2.6f, fade_glow(color_hero, 0.16f));
-        DrawCircleV(center, hero.radius * 1.5f, fade_glow(color_hero, 0.30f));
+        draw_ground_pool(hero.pos, hero.radius * 2.8f, fade_glow(color_hero, 0.18f));
         EndBlendMode();
+        draw_ground_ring(hero.pos, hero.radius * 2.2f, 0.0f, fade_glow(color_hero, 0.35f));
 
-        //本体与描边
-        DrawCircleV(center, hero.radius, color_hero);
-        DrawCircleLinesV(center, hero.radius, color_text);
+        //瞄准指示线：自本体球心沿朝向水平伸出
+        Vector3 aim_from{ center.x, body_y, center.y };
+        Vector3 aim_to{ center.x + hero.aim.x * 30.0f, body_y,
+                center.y + hero.aim.y * 30.0f };
+        DrawLine3D(aim_from, aim_to, color_aim);
 
-        //内芯高光：偏左上一点，形成球面受光感
-        DrawCircleV(Vector2{ center.x - hero.radius * 0.3f, center.y - hero.radius * 0.3f },
-                hero.radius * 0.42f, color_hero_core);
+        //本体球与地面轮廓环（玩家只有一个，可用较高分段保证球面圆润）
+        DrawSphereEx(Vector3{ center.x, body_y, center.y }, body_r, 8, 8, color_hero);
+        draw_ground_ring(hero.pos, body_r, 0.0f, color_text);
+
+        //顶盖高光：叠一颗小亮球，形成球面受光感
+        DrawSphereEx(Vector3{ center.x, body_y + body_r * 0.75f, center.y },
+                body_r * 0.42f, 5, 5, color_hero_core);
 }
 
 //绘制敌人
@@ -249,22 +346,32 @@ void Renderer::draw_enemies(vector<enemy>& list) const
 
                 Vector2 center{ foe.pos.x, foe.pos.y };
 
-                //发光底衬：精英更亮以突出威胁等级
+                /*
+                几何形态：上下等径的柱体表示"站立的小兵/精英"，顶面单独铺一层亮色
+                小圆柱作为顶盖高光，避免与本体柱共面导致的深度闪烁
+                */
+                float body_h = elite ? setting::elite_render_height
+                        : setting::enemy_render_height;
+
+                //发光底衬：精英更亮更大以突出威胁等级
                 BeginBlendMode(BLEND_ADDITIVE);
-                DrawCircleV(center, foe.radius * (elite ? 2.4f : 1.8f),
+                draw_ground_pool(foe.pos, foe.radius * (elite ? 2.6f : 1.9f),
                         fade_glow(body, elite ? 0.22f : 0.12f));
                 EndBlendMode();
 
-                //本体
-                DrawCircleV(center, foe.radius, body);
-
-                //精英加一圈外环，使威胁等级一眼可辨
+                //精英在地面补一圈外环，使威胁等级一眼可辨
                 if (elite)
-                        DrawCircleLinesV(center, foe.radius + 5.0f, color_elite);
+                        draw_ground_ring(foe.pos, foe.radius + 5.0f, 0.0f, color_elite);
 
-                //内芯高光
-                DrawCircleV(Vector2{ center.x - foe.radius * 0.28f, center.y - foe.radius * 0.28f },
-                        foe.radius * 0.34f, core);
+                //本体柱体（底面略收，模拟立柱的收分；分段数取低以控顶点开销）
+                DrawCylinderEx(Vector3{ center.x, 0.0f, center.y },
+                        Vector3{ center.x, body_h, center.y }, foe.radius,
+                        foe.radius * 0.9f, 10, body);
+
+                //顶盖高光
+                DrawCylinderEx(Vector3{ center.x, body_h, center.y },
+                        Vector3{ center.x, body_h + 1.5f, center.y }, foe.radius * 0.9f,
+                        foe.radius * 0.9f, 8, core);
         }
 }
 
@@ -276,14 +383,14 @@ void Renderer::draw_projectiles(vector<projectile>& list) const
                 if (!shot.valid())
                         continue;
 
-                //本体已是高亮实心，光晕与拖尾由特效模块在底层补足
+                //本体为高亮实心球；泛光与拖尾由特效模块在本体之后叠加
                 Color body = (shot.owner == bullet_owner::player) ? color_shot_player
                         : color_shot_enemy;
 
-                DrawCircleV(Vector2{ shot.pos.x, shot.pos.y }, shot.radius, body);
-                //细描边，使弹丸边缘在任何底色上都清晰
-                DrawCircleLinesV(Vector2{ shot.pos.x, shot.pos.y }, shot.radius + 0.6f,
-                        color_text);
+                //弹丸为悬空小球，离地高度便于在俯视下与地面网格拉开层次
+                //弹丸数量可达数百，分段数取低：半径仅 4~5 世界单位，低分段已足够圆润
+                DrawSphereEx(Vector3{ shot.pos.x, setting::projectile_render_height,
+                        shot.pos.y }, shot.radius, 4, 4, body);
         }
 }
 

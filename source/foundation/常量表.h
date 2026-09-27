@@ -165,6 +165,33 @@ namespace Stardust_Barrage::setting
         inline constexpr int projectile_cap = 4096;
         //自检要求的最小四叉树查询正确性样本数
         inline constexpr int self_test_sample_num = 64;
+
+        //========================================================================
+        // 十一、2.5D 三维相机与呈现高度
+        //    世界图层以"透视倾斜相机"呈现：地面为 y=0 平面，游戏 (x, y) 映射到 (x, 0, y)，
+        //    3D 的 y 轴为高度。相机的离地高度与后退距离由 视口.cpp 按本组角度与
+        //    "目标纵向可视半高（设计高的一半 / 视野缩放）"反解得出，故本组不出现像素量值
+        //========================================================================
+
+        //相机俯仰角（度，自水平向下）：50 度时横向可视尺度与原 2D 视角基本一致
+        inline constexpr float camera_pitch_deg = 50.0f;
+        //相机纵向视场角（度）：取较小视场角以抑制透视畸变，保证弹幕可读性
+        inline constexpr float camera_fov_deg = 45.0f;
+
+        //玩家球心离地高度（呈现用，非玩法参数）
+        inline constexpr float hero_render_height = 26.0f;
+        //小兵柱体高度
+        inline constexpr float enemy_render_height = 20.0f;
+        //精英柱体高度
+        inline constexpr float elite_render_height = 32.0f;
+        //弹丸球心离地高度
+        inline constexpr float projectile_render_height = 16.0f;
+        //粒子球心离地高度
+        inline constexpr float particle_render_height = 14.0f;
+        //背景星点离地高度
+        inline constexpr float star_render_height = 4.0f;
+        //地面光环与光池离地高度（略高于地面，避免与网格线重叠闪烁）
+        inline constexpr float ground_ring_height = 1.0f;
 }
 
 #endif

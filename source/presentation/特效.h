@@ -22,11 +22,15 @@
 <3>render.screen_shake 关闭时不产生相机震动偏移
 
 绘制分层（均由渲染器在既有相机内调用，本模块不自建相机）：
-<1>draw_background  相机内、实体下方：星空与网格
-<2>draw_glow        相机内、实体下方：投射物光晕与拖尾
+<1>draw_background  相机内、实体下方：地面网格与星空
+<2>draw_glow        相机内、投射物本体之上：投射物泛光与拖尾
+   （3D 下底衬式光晕会被本体深度遮挡，故改为本体之后叠加的加性球壳）
 <3>draw_world       相机内、实体上方：粒子与冲击环
 <4>draw_flash       界面相机内、最上层：受击红闪
-<5>shake_offset     供渲染器叠加到相机 offset（屏幕像素）
+<5>shake_offset     供渲染器换算为世界位移后平移世界相机位姿（屏幕像素）
+
+三维坐标映射：游戏世界 (x, y) 映射到 (x, 0, y)，地面平面为 y=0，3D 的 y 轴为高度；
+各类表现元素的离地高度取常量表"十一、2.5D 三维相机与呈现高度"组
 */
 
 namespace Stardust_Barrage
@@ -47,9 +51,9 @@ namespace Stardust_Barrage
                 //清空全部活动特效（重开一局时调用）
                 void reset(void);
 
-                //绘制背景（相机内、实体下方）：星空与网格
+                //绘制背景（相机内、实体下方）：地面网格与星空
                 void draw_background(void) const;
-                //绘制投射物光晕与拖尾（相机内、实体下方）
+                //绘制投射物泛光与拖尾（相机内、投射物本体之上）
                 void draw_glow(vector<projectile>& list) const;
                 //绘制粒子与冲击环（相机内、实体上方）
                 void draw_world(void) const;
@@ -77,13 +81,13 @@ namespace Stardust_Barrage
                 {
                         //位置（世界坐标）
                         vec2 pos{};
-                        //速度（像素/秒）
+                        //速度（世界单位/秒）
                         vec2 vel{};
                         //剩余寿命（秒）
                         float life = 0.0f;
                         //初始寿命（秒，用于归一化淡出）
                         float max_life = 1.0f;
-                        //半径（像素）
+                        //半径（世界单位）
                         float size = 2.0f;
                         //颜色
                         Color color{ 255, 255, 255, 255 };
@@ -98,9 +102,9 @@ namespace Stardust_Barrage
                         float life = 0.0f;
                         //初始寿命（秒）
                         float max_life = 1.0f;
-                        //扩散终半径（像素）
+                        //扩散终半径（世界单位）
                         float radius_end = 1.0f;
-                        //线宽（像素）
+                        //线宽（世界单位）
                         float thickness = 2.0f;
                         //颜色
                         Color color{ 255, 255, 255, 255 };
