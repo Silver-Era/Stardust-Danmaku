@@ -213,7 +213,7 @@ namespace
 
         /*
         精英：按参考图复刻的晶簇魔物
-        构造自上而下为——顶部双角、头冠、菱形核心（含斜向能量条）、肩甲、分段棱锥臂、弯钩爪、下摆尖刺
+        构造自上而下为——顶部双角、头冠、菱形核心（含斜向能量条）、肩甲、前伸抓握臂、多指前勾爪、下摆尖刺
         <1>横向尺寸（体宽与各部粗细）按体半径 R 现算，纵向长度按体高 H 现算：
            这两组比例随敌人体型变化，混用会让高瘦与矮胖的精英走形
         <2>全部由 raylib 三维基元拼出，不引入网格资源，也不使用 rlgl 底层调用
@@ -360,7 +360,7 @@ namespace
                 }
 
                 /*
-                双臂与弯钩爪：只在近景绘制
+                双臂与抓握爪：只在近景绘制
                 臂爪是"近看才有"的细节，远距离省下这一整层，把预算留给轮廓性的核心、角与下摆
                 */
                 if (detail)
@@ -377,18 +377,39 @@ namespace
                                 float swing = sinf(now * 1.7f + seed * 0.013f
                                         + (sign > 0.0f ? 1.6f : 0.0f)) * R * 0.10f;
 
-                                //肩点自核心上部生出，臂因此从"胸口"高度向两侧横向展开
+                                //肩点自核心上部生出：双臂由此从"胸口"高度向前探出
                                 Vector3 shoulder{ center.x + side_x * sign * core_r * 0.86f,
                                         core_y + core_tip * 0.06f,
                                         center.y + side_z * sign * core_r * 0.86f };
 
-                                //肘部带一点下垂与摆动，腕部再垂一档——参考图里两臂是略向下垂的
-                                Vector3 elbow{ shoulder.x + side_x * sign * arm_upper,
-                                        shoulder.y - H * 0.03f + swing * 0.6f,
-                                        shoulder.z + side_z * sign * arm_upper };
-                                Vector3 wrist{ elbow.x + side_x * sign * arm_fore,
-                                        elbow.y - H * 0.10f + swing,
-                                        elbow.z + side_z * sign * arm_fore };
+                                /*
+                                两段臂的走向：以"前向"为主轴，向侧向略外张，再带一点下压
+                                <1>上臂外张 0.34、前臂收拢到 0.16，两段之间折出一道肘角，
+                                   正面看是两把向外撇出又指回前方的"八字环抱"
+                                <2>竖向压得很少（不僵直平举），但不再像旧版那样垂到体侧
+                                <3>摆动只施加在前臂竖向，于是观感是"爪在身前微微探抓"而非整臂抖
+                                */
+                                float up_len = sqrtf(1.0f + 0.34f * 0.34f + 0.18f * 0.18f);
+                                float ux = face_x / up_len;
+                                float uy = -0.18f / up_len;
+                                float uz = face_z / up_len;
+                                float ulx = side_x * sign * 0.34f / up_len;
+                                float ulz = side_z * sign * 0.34f / up_len;
+
+                                Vector3 elbow{ shoulder.x + (ux + ulx) * arm_upper,
+                                        shoulder.y + uy * arm_upper,
+                                        shoulder.z + (uz + ulz) * arm_upper };
+
+                                float fore_len = sqrtf(1.0f + 0.16f * 0.16f + 0.06f * 0.06f);
+                                float fx = face_x / fore_len;
+                                float fy = -0.06f / fore_len;
+                                float fz = face_z / fore_len;
+                                float flx = side_x * sign * 0.16f / fore_len;
+                                float flz = side_z * sign * 0.16f / fore_len;
+
+                                Vector3 wrist{ elbow.x + (fx + flx) * arm_fore,
+                                        elbow.y + fy * arm_fore + swing,
+                                        elbow.z + (fz + flz) * arm_fore };
 
                                 //上臂棱锥：肩端粗、肘端细，收窄约 37%
                                 DrawCylinderEx(shoulder, elbow, R * 0.30f, R * 0.19f, 4, body);
@@ -396,11 +417,12 @@ namespace
                                 DrawCylinderEx(elbow, wrist, R * 0.19f, R * 0.13f, 4, body);
 
                                 /*
-                                爪：大块弯钩，朝下内弯
-                                <1>每根钩由两段棱锥首尾相接折出弯势：raylib 没有三维弧基元，
-                                   用两段直锥折出折角，观感上就是一只带弯度的钩
-                                <2>第一段以向下为主、略沿臂向外；第二段折回下方并内勾，钩尖因此收回
-                                <3>主钩绕腕端扇形张开，末位另有一根反向的拇指钩
+                                爪：向前张开的多指爪，指尖前勾
+                                <1>每根指由两段棱锥首尾相接折出弯势：raylib 没有三维弧基元，
+                                   用两段直锥折出折角，观感上就是一根带弯度的指
+                                <2>第一段以向前为主、按张角在竖直方向摊开（三根指由下到上列成一扇）
+                                <3>第二段折向前内、指尖朝掌心收拢并略下压，读作"正要合拢的抓"
+                                <4>末位另有一根对生拇指：横向向内撇出，自下方反扣
                                 */
                                 int hook_total = setting::elite_claw_count + 1;
 
@@ -408,18 +430,19 @@ namespace
                                 {
                                         bool opposed = (hook == setting::elite_claw_count);
 
-                                        float spread = opposed ? 1.05f
+                                        //主指的张角（-0.65 ~ +0.65，对应由下到上三根）
+                                        float fan = opposed ? 0.20f
                                                 : (static_cast<float>(hook)
                                                         / static_cast<float>(
                                                                 setting::elite_claw_count - 1)
                                                         - 0.5f) * 1.30f;
+                                        //横向分量：主指略向外，对生拇指向内撇
+                                        float lat = opposed ? -sign * 0.55f : sign * 0.16f;
 
-                                        //第一段方向：向下为主，向外与前后按张角分摊
-                                        float d1x = side_x * sign * 0.30f
-                                                + face_x * spread * 0.62f;
-                                        float d1z = side_z * sign * 0.30f
-                                                + face_z * spread * 0.62f;
-                                        float d1y = -0.95f;
+                                        //第一段方向：向前为主，在竖直方向按张角摊开
+                                        float d1x = face_x * 0.88f + side_x * lat;
+                                        float d1z = face_z * 0.88f + side_z * lat;
+                                        float d1y = fan * 0.55f;
                                         float n1 = sqrtf(d1x * d1x + d1y * d1y + d1z * d1z);
                                         d1x /= n1;
                                         d1y /= n1;
@@ -430,12 +453,10 @@ namespace
                                                 wrist.y + d1y * hook_seg_1,
                                                 wrist.z + d1z * hook_seg_1 };
 
-                                        //第二段方向：折回下方并向内勾，钩尖由此收回
-                                        float d2x = -side_x * sign * 0.42f
-                                                + face_x * spread * 0.34f;
-                                        float d2z = -side_z * sign * 0.42f
-                                                + face_z * spread * 0.34f;
-                                        float d2y = -0.88f;
+                                        //第二段方向：折向前内，指尖向掌心收拢并略下压
+                                        float d2x = face_x * 0.58f - side_x * lat * 1.1f;
+                                        float d2z = face_z * 0.58f - side_z * lat * 1.1f;
+                                        float d2y = -fan * 0.60f - 0.30f;
                                         float n2 = sqrtf(d2x * d2x + d2y * d2y + d2z * d2z);
                                         d2x /= n2;
                                         d2y /= n2;
@@ -446,7 +467,7 @@ namespace
                                                 knuckle.y + d2y * hook_seg_2,
                                                 knuckle.z + d2z * hook_seg_2 };
 
-                                        //钩根近黑、钩尖转亮红
+                                        //指根近黑、指尖转亮红
                                         DrawCylinderEx(wrist, knuckle, R * 0.15f, R * 0.10f,
                                                 4, body);
                                         DrawCylinderEx(knuckle, tip, R * 0.10f, R * 0.012f,
@@ -800,8 +821,8 @@ void Renderer::draw_enemies(vector<enemy>& list) const
 
                 /*
                 朝向：敌人每帧朝玩家重算速度方向，故速度方向即"面朝方向"。
-                小兵是球体，朝向只喂给条带相位；精英的双臂沿朝向的垂直方向张开，
-                于是它始终像张开双手扑过来。摆臂相位取世界坐标，
+                小兵是球体，朝向只喂给条带相位；精英的双臂沿该朝向向前探出、爪在身前张开，
+                于是它始终像伸手抓向玩家。摆臂相位取世界坐标，
                 避免整群敌人同步摆臂而被一眼看穿
                 */
                 float face_x = 1.0f;

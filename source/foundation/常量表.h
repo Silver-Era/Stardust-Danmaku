@@ -294,13 +294,13 @@ namespace Stardust_Barrage::setting
 
         /*
         精英各部件数量（比例系数同样由渲染器按体半径现算，不在此处固定）
-        形体取自用户提供的参考图：竖直长八面体核心 + 顶部双角 + 头冠 + 肩甲 + 分段棱锥臂 + 弯钩爪 + 下摆刺
+        形体取自用户提供的参考图：竖直长八面体核心 + 顶部双角 + 头冠 + 肩甲 + 前伸抓握臂 + 多指前勾爪 + 下摆刺
         */
         //顶部双角的数量
         inline constexpr int elite_horn_count = 2;
         //头冠尖刺的数量（1 根主刺居中，其余为副刺）
         inline constexpr int elite_crown_spike_count = 3;
-        //每侧主爪钩的数量（另有一根对生拇指钩，不计入本数）
+        //每侧主爪指的数量（另有一根对生拇指，不计入本数）
         inline constexpr int elite_claw_count = 3;
         //核心下方下摆尖刺的数量
         inline constexpr int elite_skirt_spike_count = 7;
