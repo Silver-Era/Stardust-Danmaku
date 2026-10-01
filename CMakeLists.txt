@@ -8,7 +8,8 @@
 # 依赖：
 #   <1>raylib：以源码子目录方式构建（原工程引用自制 raylib.lib，
 #      运行库/工具集一变即报 LNK2038 / LNK2019，改由 CMake 从源码一并编译）
-#   <2>白银纪元引擎层：以导入目标引用预编译静态库 EngineCore.lib（Release x64）
+#   <2>白银纪元引擎层：库取预编译静态库 EngineCore.lib（Release x64），
+#      头取本仓库内的冻结快照 external/engine（见 external/engine/README.md）
 # =============================================================================
 
 cmake_minimum_required(VERSION 3.25)
@@ -37,7 +38,17 @@ endif()
 
 set(RAYLIB_ROOT "D:/rely/raylib-master/raylib-master" CACHE PATH "raylib 源码根目录")
 set(RAYGUI_ROOT "D:/rely/raygui-master" CACHE PATH "raygui 根目录（单头文件 GUI 库）")
-set(ENGINE_ROOT "D:/代码存储/代码仓库/白银纪元/引擎层" CACHE PATH "白银纪元引擎层根目录")
+
+# 引擎头快照（本地冻结）：引擎层仍在演进，其源码目录里的头文件随时可能变，
+# 本作只从这份仓库内副本读引擎头，于是引擎层的任何改动都不会再波及本作编译。
+# 快照内容 = 引擎层的 common/ + src/ + external/ 下的头文件（约 655 个），
+# 另含一处本地补丁（见 external/engine/README.md 的"本地补丁"一节）。
+# 需要跟随引擎层时重新拉取快照即可，拉取命令同样写在那份 README 里。
+set(ENGINE_INCLUDE_ROOT "${CMAKE_SOURCE_DIR}/external/engine"
+        CACHE PATH "引擎头快照目录（本地冻结，随本仓库提交）")
+
+# 引擎层静态库：仍直接引用引擎层的构建产物
+# 快照头的接口版本必须与它配套；引擎层重建静态库后若接口有变，需同步重新拉取快照
 set(ENGINE_LIB "D:/代码存储/代码仓库/白银纪元/引擎层/out/build/vs2026/lib/Release/EngineCore.lib"
         CACHE FILEPATH "引擎层静态库（Release x64）")
 
@@ -51,6 +62,10 @@ endif()
 
 if(NOT EXISTS "${ENGINE_LIB}")
         message(FATAL_ERROR "未找到引擎层静态库：${ENGINE_LIB}")
+endif()
+
+if(NOT EXISTS "${ENGINE_INCLUDE_ROOT}/src/core/event/Event_Broker/事件中转器.h")
+        message(FATAL_ERROR "未找到引擎头快照：${ENGINE_INCLUDE_ROOT}")
 endif()
 
 # -----------------------------------------------------------------------------
@@ -67,17 +82,19 @@ set(SUPPORT_MODULE_RAYGUI OFF CACHE BOOL "" FORCE)
 add_subdirectory("${RAYLIB_ROOT}" "${CMAKE_BINARY_DIR}/raylib" EXCLUDE_FROM_ALL)
 
 # -----------------------------------------------------------------------------
-# 四、引擎层：导入目标（含其对外头文件搜索路径）
+# 四、引擎层：导入目标
+#     头文件搜索路径全部指向本地快照（external/engine），不指向引擎层的源码目录，
+#     故引擎层开发中的任何改动都不会波及本作；库文件仍取引擎层的构建产物
 # -----------------------------------------------------------------------------
 
 add_library(EngineCore STATIC IMPORTED GLOBAL)
 set_target_properties(EngineCore PROPERTIES IMPORTED_LOCATION "${ENGINE_LIB}")
 target_include_directories(EngineCore INTERFACE
-        "${ENGINE_ROOT}"
-        "${ENGINE_ROOT}/external/Json"
-        "${ENGINE_ROOT}/external/glfw"
-        "${ENGINE_ROOT}/external/glm"
-        "${ENGINE_ROOT}/external/bullet3/src"
+        "${ENGINE_INCLUDE_ROOT}"
+        "${ENGINE_INCLUDE_ROOT}/external/Json"
+        "${ENGINE_INCLUDE_ROOT}/external/glfw"
+        "${ENGINE_INCLUDE_ROOT}/external/glm"
+        "${ENGINE_INCLUDE_ROOT}/external/bullet3/src"
 )
 
 # -----------------------------------------------------------------------------
@@ -117,10 +134,11 @@ set(SRC_SYSTEM
         source/system/帧推进.cpp
 )
 
-# presentation：字体 / 渲染器 / 地形 / 特效 / 界面 / 设置界面 / 控件库实现
+# presentation：字体 / 渲染器 / 几何体 / 地形 / 特效 / 界面 / 设置界面 / 控件库实现
 set(SRC_PRESENT
         source/presentation/字体.cpp
         source/presentation/渲染器.cpp
+        source/presentation/几何体.cpp
         source/presentation/地形.cpp
         source/presentation/特效.cpp
         source/presentation/界面.cpp

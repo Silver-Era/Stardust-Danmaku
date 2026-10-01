@@ -7,6 +7,7 @@
 #include "../communication/事件总线.h"
 #include "特效.h"
 #include "地形.h"
+#include "几何体.h"
 
 /*
 渲染器
@@ -82,6 +83,10 @@ namespace Stardust_Barrage
                 void draw_hud(const frame_view& view) const;
                 //绘制滚动提示
                 void draw_notices(const frame_view& view) const;
+
+                //玩家立方体网格（细分格数与圆角指数取自常量表"十三、实体几何呈现"）
+                //网格只与这两个参数有关，构造时构建一次，之后逐帧复用
+                rounded_cube hero_cube;
 
                 //地表图层（草地 / 河道 / 草丛与花朵 / 河岸碎石）
                 Terrain terrain;

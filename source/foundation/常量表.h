@@ -256,6 +256,46 @@ namespace Stardust_Barrage::setting
         //地表植被的可见性余量（世界单位）：略大于可视区半尺寸，
         //使植被在相机移动时不会于画面边缘突兀地"跳"出来
         inline constexpr float terrain_cull_margin = 140.0f;
+
+        //========================================================================
+        // 十三、实体几何呈现（纯呈现，不参与任何玩法判定）
+        //    玩家为高细分的圆角立方体：每面 subdiv² 个网格格、每格两个三角形，
+        //    故三角形总数为 6 × subdiv² × 2，细分越高圆角越平滑、顶点开销同步上升。
+        //    敌人几何的比例系数（臂长 / 爪长 / 晶刺长度等）由渲染器按体半径现算，
+        //    因其随实体类型与尺寸变化，不属于"固定数值"，故不进本组
+        //========================================================================
+
+        //玩家立方体每面细分格数（取 6 时为每面 72 个三角形、合计 432 个）
+        inline constexpr int hero_cube_subdiv = 6;
+        //玩家立方体的圆角指数：越大越接近纯立方体，越小越接近球（2 即为球）
+        inline constexpr float hero_cube_round_power = 6.0f;
+        //玩家立方体半边长 ÷ 玩家碰撞半径
+        inline constexpr float hero_cube_half_size = 1.15f;
+        //玩家立方体绕竖直轴的自转角速度（弧度/秒）
+        inline constexpr float hero_cube_spin_speed = 0.55f;
+        //玩家立方体的呼吸缩放幅度（缩放系数在 1±该值之间脉动）
+        inline constexpr float hero_cube_breathe = 0.045f;
+        //玩家立方体表面花纹的内缩比例档数
+        inline constexpr int hero_cube_pattern_ring = 2;
+        //花纹各档的内缩比例（沿面的参数空间，1 为贴边、0 为面心）
+        inline constexpr float hero_cube_pattern_ratio[hero_cube_pattern_ring] = { 0.74f, 0.46f };
+        //花纹方框每边的采样段数（每档方框共 4 倍该段数）
+        inline constexpr int hero_cube_pattern_segment = 3;
+        //花纹浮出表面的比例（避免与三角面共面而深度抖动或被完全遮挡）
+        inline constexpr float hero_cube_pattern_lift = 1.006f;
+
+        //小怪球体的环数与分段数（两者相乘决定球面面数）
+        inline constexpr int mob_sphere_rings = 8;
+        inline constexpr int mob_sphere_slices = 8;
+        //小怪球体外包裹条带的数量
+        inline constexpr int mob_band_count = 3;
+        //单条包裹条带的段数（每段一根细柱，段数越多弧线越平滑）
+        inline constexpr int mob_band_segment = 4;
+        //包裹条带两端超出球面的比例，形成翘角
+        inline constexpr float mob_band_tip_extra = 0.16f;
+
+        //精英躯干上放射状晶刺的数量
+        inline constexpr int elite_spike_count = 10;
 }
 
 #endif
