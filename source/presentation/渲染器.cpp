@@ -33,12 +33,14 @@ namespace
 {
         //背景
         constexpr Color color_back{ 12, 14, 24, 255 };
-        //玩家本体（青碧色：与小怪的宝蓝拉开约 60 度色相，两者在混战里不会被认错）
-        constexpr Color color_hero{ 78, 240, 196, 255 };
-        //玩家表面纹样与高光
-        constexpr Color color_hero_core{ 226, 255, 242, 255 };
+        //玩家本体（冷调铂金：偏银白。三套色系由此分开——玩家银白、小兵宝蓝、精英近黑红）
+        constexpr Color color_hero{ 232, 238, 246, 255 };
+        //玩家棱线与高光（近白：棱上的高光是金属块最典型的光学特征）
+        constexpr Color color_hero_core{ 252, 254, 255, 255 };
+        //玩家表面花纹（较棱线略暗，避免整块过曝成一片白）
+        constexpr Color color_hero_pattern{ 198, 208, 226, 255 };
         //玩家瞄准指示
-        constexpr Color color_aim{ 60, 120, 160, 255 };
+        constexpr Color color_aim{ 150, 164, 190, 255 };
         //小兵本体（宝蓝色球体）
         constexpr Color color_normal{ 46, 92, 224, 255 };
         //小兵内部辉光
@@ -148,6 +150,8 @@ namespace
         //<1>方框沿面的参数空间绘制，故无论圆角把面收成什么形状，纹样都贴着表面
         //<2>每边切成若干段：圆角化之后面已不是平面，一条长直线会被表面"切"进去，分段可减轻
         //<3>纹样与本体共用同一组 spin / scale，于是天然同步转动与呼吸，无需另行对齐
+        //<4>最外档紧贴棱边，用近白色充作十二根棱的高光，是"金属实心感"的主要来源；
+        //   内侧各档与面心菱形用略暗的白，与外档拉开层次，避免整块过曝成一片白
         void draw_cube_pattern(Vector3 center, float half_size, float spin, float scale)
         {
                 //六个面、四边形四个角
@@ -164,6 +168,9 @@ namespace
                         for (int ring = 0; ring < setting::hero_cube_pattern_ring; ring++)
                         {
                                 float r = setting::hero_cube_pattern_ratio[ring];
+
+                                //最外档（ring 为 0）作棱线高光，其余各档作回字纹本体
+                                Color line = (ring == 0) ? color_hero_core : color_hero_pattern;
 
                                 //四角的面内参数，按绕行顺序排列、首尾相接
                                 const float corner_u[corner_count] = { r, -r, -r, r };
@@ -194,7 +201,7 @@ namespace
                                                         half_size, spin, scale),
                                                         pattern_point_get(face, u1, v1, center,
                                                                 half_size, spin, scale),
-                                                        color_hero_core);
+                                                        line);
                                         }
                                 }
                         }
@@ -211,7 +218,7 @@ namespace
                                         diamond_v[edge], center, half_size, spin, scale),
                                         pattern_point_get(face, diamond_u[next],
                                                 diamond_v[next], center, half_size, spin, scale),
-                                        color_hero_core);
+                                        color_hero_pattern);
                         }
                 }
         }
@@ -289,124 +296,279 @@ namespace
                 }
         }
 
-        //精英：近黑棱晶躯干 + 放射晶刺 + 内嵌红晶 + 双臂红爪
+        /*
+        精英：按参考图复刻的晶簇魔物
+        构造自上而下为——顶部双角、头冠、菱形核心（含斜向能量条）、肩甲、分段棱锥臂、弯钩爪、下摆尖刺
+        <1>横向尺寸（体宽与各部粗细）按体半径 R 现算，纵向长度按体高 H 现算：
+           这两组比例随敌人体型变化，混用会让高瘦与矮胖的精英走形
+        <2>全部由 raylib 三维基元拼出，不引入网格资源，也不使用 rlgl 底层调用
+        <3>摆臂相位取世界坐标，避免整屏精英同步摆动
+        */
         void draw_elite_foe(Vector2 center, float radius, float body_h, float side_x,
                 float side_z, bool detail, Color body, Color core, Color claw, float now,
                 float seed)
         {
-                //内嵌红晶：加性小球。躯干不透明，红光只在躯干边缘溢出，故不会盖住躯干本身
+                //体半径与体高的简写
+                float R = radius;
+                float H = body_h;
+
+                //核心：中心高度、最宽半径、自最宽处向上下收尖的距离
+                float core_y = H * 0.55f;
+                float core_r = R * 1.05f;
+                float core_tip = H * 0.42f;
+
+                //前向单位向量：由侧向绕竖直轴旋转 90 度得到
+                float face_x = side_z;
+                float face_z = -side_x;
+
+                //---------- 核心：上下两段六棱锥对拼成菱形多面体 ----------
+                DrawCylinderEx(Vector3{ center.x, core_y, center.y },
+                        Vector3{ center.x, core_y + core_tip, center.y }, core_r, R * 0.06f,
+                        6, body);
+                DrawCylinderEx(Vector3{ center.x, core_y, center.y },
+                        Vector3{ center.x, core_y - core_tip, center.y }, core_r, R * 0.06f,
+                        6, body);
+
+                /*
+                核心表面的斜向能量条：加性细棱柱，浮在核心表面之外一点点
+                <1>径向取 core_r * 1.02，略大于六棱柱的外接圆，保证不会被核心自身挡掉
+                <2>两端的方位角不同，于是柱面上呈现一道斜纹，与参考图里核心的红色裂纹同构
+                <3>两条绕竖直轴左右分列，正面看过去是一个张开的"V"字
+                */
                 BeginBlendMode(BLEND_ADDITIVE);
-                DrawSphereEx(Vector3{ center.x, body_h * 0.50f, center.y }, radius * 0.78f, 6, 6,
-                        fade_glow(core, 0.28f));
+                for (int band = 0; band < setting::elite_core_band_count; band++)
+                {
+                        float sign = (band == 0) ? 1.0f : -1.0f;
+                        float theta_top = 0.52f * sign;
+                        float theta_bottom = 1.02f * sign;
+
+                        Vector3 top{ center.x + (face_x * cosf(theta_top)
+                                        + side_x * sinf(theta_top)) * core_r * 1.02f,
+                                core_y + core_r * 0.45f,
+                                center.y + (face_z * cosf(theta_top)
+                                        + side_z * sinf(theta_top)) * core_r * 1.02f };
+                        Vector3 bottom{ center.x + (face_x * cosf(theta_bottom)
+                                        + side_x * sinf(theta_bottom)) * core_r * 1.02f,
+                                core_y - core_r * 0.45f,
+                                center.y + (face_z * cosf(theta_bottom)
+                                        + side_z * sinf(theta_bottom)) * core_r * 1.02f };
+
+                        DrawCylinderEx(top, bottom, core_r * 0.10f, core_r * 0.10f, 4,
+                                fade_glow(core, 0.55f));
+                }
                 EndBlendMode();
 
                 /*
-                放射晶刺：刺根埋在躯干内部、刺尖伸到体外，于是看起来像"从晶体里长出来"
-                <1>方位角绕竖直轴均匀铺开，仰角与长度按序号分档——长短错落才不会像颗刺球
-                <2>方向全部由公式给出而非随机：同一根刺每帧位置一致，不会抖动
-                <3>刺身近黑、刺尖转红，与躯干和红晶共用同一套颜色语言
+                顶部双角：自核心上部向斜上外方伸出的长锥
+                <1>根段近黑、末段转亮红，还原参考图里角由暗到亮的渐变
+                <2>方向略偏向后，正面看时两根角不会与核心轮廓糊成一团
+                */
+                for (int i = 0; i < setting::elite_horn_count; i++)
+                {
+                        float sign = (i == 0) ? -1.0f : 1.0f;
+
+                        //角的方向：向外为主、向上为辅，另带一点向后的分量
+                        float dx = side_x * sign * 0.62f - face_x * 0.12f;
+                        float dz = side_z * sign * 0.62f - face_z * 0.12f;
+                        float dy = 0.78f;
+                        float dn = sqrtf(dx * dx + dy * dy + dz * dz);
+                        dx /= dn;
+                        dy /= dn;
+                        dz /= dn;
+
+                        Vector3 root{ center.x + dx * core_r * 0.44f, core_y + core_tip * 0.86f,
+                                center.y + dz * core_r * 0.44f };
+
+                        //角分两段：根段粗、末段细，末端收成一点
+                        float seg_root = H * 0.36f;
+                        float seg_tip = H * 0.26f;
+                        Vector3 mid{ root.x + dx * seg_root, root.y + dy * seg_root,
+                                root.z + dz * seg_root };
+                        Vector3 tip{ mid.x + dx * seg_tip, mid.y + dy * seg_tip,
+                                mid.z + dz * seg_tip };
+
+                        DrawCylinderEx(root, mid, R * 0.17f, R * 0.10f, 4, body);
+                        DrawCylinderEx(mid, tip, R * 0.10f, R * 0.012f, 4, claw);
+                }
+
+                //---------- 头冠：双角之间的一组黑刺，居中一根最长 ----------
+                for (int i = 0; i < setting::elite_crown_spike_count; i++)
+                {
+                        //居中的序号为 1，另外两根向左右前方各偏一档
+                        float lean = static_cast<float>(i) - 1.0f;
+                        float dx = (face_x * 0.42f + side_x * 0.34f) * lean;
+                        float dz = (face_z * 0.42f + side_z * 0.34f) * lean;
+
+                        Vector3 root{ center.x + dx * core_r * 0.72f, core_y + core_tip * 0.88f,
+                                center.y + dz * core_r * 0.72f };
+
+                        //副刺比主刺短且更偏，三根一样齐会显得呆板
+                        float len = H * (0.45f - 0.14f * fabsf(lean));
+                        Vector3 tip{ root.x + dx * len * 1.6f, root.y + len,
+                                root.z + dz * len * 1.6f };
+
+                        DrawCylinderEx(root, tip, R * 0.12f, R * 0.012f, 4, body);
+                }
+
+                //---------- 肩甲：左右各一块矮棱块与一根外向短刺 ----------
+                //肩甲撑起横向轮廓，远距离也保留
+                float shoulder_y = core_y + core_tip * 0.10f;
+
+                for (int i = 0; i < 2; i++)
+                {
+                        float sign = (i == 0) ? -1.0f : 1.0f;
+                        float px = center.x + side_x * sign * core_r * 0.92f;
+                        float pz = center.y + side_z * sign * core_r * 0.92f;
+
+                        //矮棱块：上下略收的六棱柱
+                        DrawCylinderEx(Vector3{ px, shoulder_y - H * 0.08f, pz },
+                                Vector3{ px, shoulder_y + H * 0.08f, pz },
+                                R * 0.34f, R * 0.27f, 6, body);
+
+                        //外向短刺：自肩甲斜向外上方
+                        float dx = side_x * sign * 0.86f + face_x * 0.14f;
+                        float dz = side_z * sign * 0.86f + face_z * 0.14f;
+                        float dy = 0.44f;
+                        float dn = sqrtf(dx * dx + dy * dy + dz * dz);
+                        dx /= dn;
+                        dy /= dn;
+                        dz /= dn;
+
+                        float spike_len = H * 0.26f;
+                        DrawCylinderEx(Vector3{ px, shoulder_y + H * 0.05f, pz },
+                                Vector3{ px + dx * spike_len,
+                                        shoulder_y + H * 0.05f + dy * spike_len,
+                                        pz + dz * spike_len },
+                                R * 0.11f, R * 0.012f, 4, body);
+                }
+
+                /*
+                双臂与弯钩爪：只在近景绘制
+                臂爪是"近看才有"的细节，远距离省下这一整层，把预算留给轮廓性的核心、角与下摆
                 */
                 if (detail)
                 {
-                        float spike_r = radius * 0.19f;
+                        //臂分两节：上臂与下臂的长度以体高为基准
+                        float arm_upper = H * 0.26f;
+                        float arm_fore = H * 0.23f;
 
-                        for (int i = 0; i < setting::elite_spike_count; i++)
+                        for (int i = 0; i < 2; i++)
                         {
-                                float azimuth = 6.2831853f * i / setting::elite_spike_count;
-                                float elevation = 0.46f - 0.34f * (i % 3);
-                                float length_k = 0.72f + 0.40f * ((i * 7) % 5) / 4.0f;
+                                float sign = (i == 0) ? -1.0f : 1.0f;
 
-                                float cos_e = cosf(elevation);
-                                Vector3 dir{ cosf(azimuth) * cos_e, sinf(elevation),
-                                        sinf(azimuth) * cos_e };
+                                //摆臂：相位取世界坐标，避免整屏同步
+                                float swing = sinf(now * 1.7f + seed * 0.013f
+                                        + (sign > 0.0f ? 1.6f : 0.0f)) * R * 0.10f;
 
-                                //刺根：自躯干内部出发，根部随后被躯干盖住
-                                Vector3 root{ center.x + dir.x * radius * 0.36f,
-                                        body_h * 0.54f + dir.y * radius * 0.36f,
-                                        center.y + dir.z * radius * 0.36f };
+                                //肩点自核心上部生出，臂因此从"胸口"高度向两侧横向展开
+                                Vector3 shoulder{ center.x + side_x * sign * core_r * 0.86f,
+                                        core_y + core_tip * 0.06f,
+                                        center.y + side_z * sign * core_r * 0.86f };
 
-                                float len = radius * 1.18f * length_k;
-                                Vector3 mid{ root.x + dir.x * len * 0.72f,
-                                        root.y + dir.y * len * 0.72f,
-                                        root.z + dir.z * len * 0.72f };
-                                Vector3 tip{ root.x + dir.x * len, root.y + dir.y * len,
-                                        root.z + dir.z * len };
+                                //肘部带一点下垂与摆动，腕部再垂一档——参考图里两臂是略向下垂的
+                                Vector3 elbow{ shoulder.x + side_x * sign * arm_upper,
+                                        shoulder.y - H * 0.03f + swing * 0.6f,
+                                        shoulder.z + side_z * sign * arm_upper };
+                                Vector3 wrist{ elbow.x + side_x * sign * arm_fore,
+                                        elbow.y - H * 0.10f + swing,
+                                        elbow.z + side_z * sign * arm_fore };
 
-                                //刺身与刺尖两段：末端收成一点，棱锥感由此而来
-                                DrawCylinderEx(root, mid, spike_r, spike_r * 0.52f, 4, body);
-                                DrawCylinderEx(mid, tip, spike_r * 0.52f, spike_r * 0.06f, 4,
-                                        core);
+                                //上臂棱锥：肩端粗、肘端细，收窄约 37%
+                                DrawCylinderEx(shoulder, elbow, R * 0.30f, R * 0.19f, 4, body);
+                                //前臂棱锥：续收约 32%，两段之间因此露出一道肘部折角
+                                DrawCylinderEx(elbow, wrist, R * 0.19f, R * 0.13f, 4, body);
+
+                                /*
+                                爪：大块弯钩，朝下内弯
+                                <1>每根钩由两段棱锥首尾相接折出弯势：raylib 没有三维弧基元，
+                                   用两段直锥折出折角，观感上就是一只带弯度的钩
+                                <2>第一段以向下为主、略沿臂向外；第二段折回下方并内勾，钩尖因此收回
+                                <3>主钩绕腕端扇形张开，末位另有一根反向的拇指钩
+                                */
+                                int hook_total = setting::elite_claw_count + 1;
+
+                                for (int hook = 0; hook < hook_total; hook++)
+                                {
+                                        bool opposed = (hook == setting::elite_claw_count);
+
+                                        float spread = opposed ? 1.05f
+                                                : (static_cast<float>(hook)
+                                                        / static_cast<float>(
+                                                                setting::elite_claw_count - 1)
+                                                        - 0.5f) * 1.30f;
+
+                                        //第一段方向：向下为主，向外与前后按张角分摊
+                                        float d1x = side_x * sign * 0.30f
+                                                + face_x * spread * 0.62f;
+                                        float d1z = side_z * sign * 0.30f
+                                                + face_z * spread * 0.62f;
+                                        float d1y = -0.95f;
+                                        float n1 = sqrtf(d1x * d1x + d1y * d1y + d1z * d1z);
+                                        d1x /= n1;
+                                        d1y /= n1;
+                                        d1z /= n1;
+
+                                        float hook_seg_1 = H * 0.18f;
+                                        Vector3 knuckle{ wrist.x + d1x * hook_seg_1,
+                                                wrist.y + d1y * hook_seg_1,
+                                                wrist.z + d1z * hook_seg_1 };
+
+                                        //第二段方向：折回下方并向内勾，钩尖由此收回
+                                        float d2x = -side_x * sign * 0.42f
+                                                + face_x * spread * 0.34f;
+                                        float d2z = -side_z * sign * 0.42f
+                                                + face_z * spread * 0.34f;
+                                        float d2y = -0.88f;
+                                        float n2 = sqrtf(d2x * d2x + d2y * d2y + d2z * d2z);
+                                        d2x /= n2;
+                                        d2y /= n2;
+                                        d2z /= n2;
+
+                                        float hook_seg_2 = H * 0.16f;
+                                        Vector3 tip{ knuckle.x + d2x * hook_seg_2,
+                                                knuckle.y + d2y * hook_seg_2,
+                                                knuckle.z + d2z * hook_seg_2 };
+
+                                        //钩根近黑、钩尖转亮红
+                                        DrawCylinderEx(wrist, knuckle, R * 0.15f, R * 0.10f,
+                                                4, body);
+                                        DrawCylinderEx(knuckle, tip, R * 0.10f, R * 0.012f,
+                                                4, claw);
+                                }
+
+                                //爪心的加性红：一小团贴在腕端，还原参考图里"爪缝透红光"的观感
+                                BeginBlendMode(BLEND_ADDITIVE);
+                                DrawSphereEx(Vector3{ wrist.x, wrist.y + R * 0.10f, wrist.z },
+                                        R * 0.30f, 5, 5, fade_glow(core, 0.30f));
+                                EndBlendMode();
                         }
                 }
 
-                //---------- 双臂与红爪 ----------
-                float arm_r = radius * 0.30f;
-                float arm_len = radius * 1.45f;
-                float hand_r = radius * 0.42f;
-                float claw_len = radius * 0.95f;
-                float shoulder_y = body_h * 0.70f;
-                constexpr int claw_count = 4;
-
-                for (int side = -1; side <= 1; side += 2)
+                /*
+                下摆尖刺：自核心下部向下伸出的长短刺，参考图里像一袭裙摆
+                <1>方位角绕竖直轴均匀铺开，长度按序号交替长短，避免一圈刺一样齐
+                <2>方向接近竖直向下，刺因此不会横向捅出体外太远
+                <3>长度以体高为基准并控制在贴地之前，否则刺尖会穿到地面之下被地形切掉
+                */
+                for (int i = 0; i < setting::elite_skirt_spike_count; i++)
                 {
-                        float swing = sinf(now * 2.2f + seed * 0.013f
-                                + (side > 0 ? 1.6f : 0.0f)) * 0.18f;
+                        float azimuth = 6.2831853f * i / setting::elite_skirt_spike_count;
+                        //长度交错：序号对 4 取模的余数决定档位
+                        float len_k = 0.70f + 0.30f * (static_cast<float>((i * 3) % 4) / 3.0f);
+                        float len = H * 0.28f * len_k;
 
-                        Vector3 shoulder{ center.x + side_x * side * radius * 0.78f, shoulder_y,
-                                center.y + side_z * side * radius * 0.78f };
+                        float dx = cosf(azimuth);
+                        float dz = sinf(azimuth);
 
-                        float palm_y = shoulder_y + swing * body_h * 0.16f;
-                        Vector3 palm{ shoulder.x + side_x * side * arm_len, palm_y,
-                                shoulder.z + side_z * side * arm_len };
+                        //刺根：自核心下部出发，根部随后被核心盖住
+                        Vector3 root{ center.x + dx * core_r * 0.55f, core_y - core_tip * 0.62f,
+                                center.y + dz * core_r * 0.55f };
+                        //刺尖：近乎竖直向下，末端略微向外撇
+                        Vector3 tip{ root.x + dx * len * 0.22f, root.y - len * 0.96f,
+                                root.z + dz * len * 0.22f };
 
-                        //臂杆：四棱柱，与躯干的棱面语汇一致
-                        DrawCylinderEx(shoulder, palm, arm_r, arm_r * 0.8f, 4, body);
-
-                        if (!detail)
-                                continue;
-
-                        //掌心：短粗棱块，用暗色，不去抢爪尖的注意力
-                        DrawCylinderEx(Vector3{ palm.x, palm_y - hand_r * 0.5f, palm.z },
-                                Vector3{ palm.x, palm_y + hand_r * 0.5f, palm.z },
-                                hand_r, hand_r * 0.82f, 4, body);
-
-                        //四根红爪：绕掌心扇形张开，指尖上翘、末端收尖
-                        float base_x = side_x * side;
-                        float base_z = side_z * side;
-
-                        for (int finger = 0; finger < claw_count; finger++)
-                        {
-                                float spread = (static_cast<float>(finger)
-                                        / static_cast<float>(claw_count - 1) - 0.5f) * 1.5f;
-                                float cos_spread = cosf(spread);
-                                float sin_spread = sinf(spread);
-
-                                float tip_x = base_x * cos_spread - base_z * sin_spread;
-                                float tip_z = base_x * sin_spread + base_z * cos_spread;
-
-                                Vector3 tip{ palm.x + tip_x * claw_len,
-                                        palm_y + claw_len * 0.36f,
-                                        palm.z + tip_z * claw_len };
-
-                                //爪根粗、爪尖细：收成一点才像爪而不是棍
-                                DrawCylinderEx(palm, tip, arm_r * 0.52f, arm_r * 0.08f, 4, claw);
-                        }
+                        DrawCylinderEx(root, tip, R * 0.11f, R * 0.012f, 4, body);
                 }
-
-                //---------- 躯干：大棱晶块（六棱柱，上下略收） ----------
-                DrawCylinderEx(Vector3{ center.x, 0.0f, center.y },
-                        Vector3{ center.x, body_h, center.y }, radius * 1.05f, radius * 0.86f,
-                        6, body);
-
-                //腰线：一圈更亮的薄棱环，把躯干分成胸与腹，避免一根光柱竖到底
-                DrawCylinderEx(Vector3{ center.x, body_h * 0.46f, center.y },
-                        Vector3{ center.x, body_h * 0.54f, center.y }, radius * 0.95f,
-                        radius * 0.95f, 6, core);
-
-                //晶尖：顶面收成一个小锥，棱晶感由此而来
-                DrawCylinderEx(Vector3{ center.x, body_h, center.y },
-                        Vector3{ center.x, body_h + body_h * 0.20f, center.y }, radius * 0.86f,
-                        radius * 0.16f, 6, core);
         }
 }
 
@@ -620,17 +782,14 @@ void Renderer::draw_player(const player& hero) const
         DrawLine3D(cube_center, aim_to, color_aim);
 
         /*
-        外发光：一层加性球壳罩在立方体之外
-        立方体是不透明实体，压在深色背景上边缘会发闷；球壳半径略大于其外接半径，
-        故只是在本体四周"溢出"一圈柔光，不会把本体盖住
+        此处原先罩着一层加性球壳作外发光，现已移除，原因如下：
+        <1>球壳半径取到 half_size 的 1.50~1.62 倍，而 L^power 圆角立方体的外接半径为 1.442 倍，
+           球壳因此完整包住了本体
+        <2>球壳先绘制并把深度写满，后绘制的本体在深度测试中被整片剔除，
+           表现为"能透过玩家看到后面的草地"
+        <3>本项目约定不使用 rlgl 底层调用，无法单独关闭球壳的深度写入，
+           故柔光改由贴地的地面光池与光环承担——两者不与悬空的立方体竞争深度
         */
-        BeginBlendMode(BLEND_ADDITIVE);
-        {
-                float pulse = 0.5f + 0.5f * sinf(now * 1.7f);
-                DrawSphereEx(cube_center, half_size * (1.50f + 0.12f * pulse), 8, 8,
-                        fade_glow(color_hero, 0.09f + 0.04f * pulse));
-        }
-        EndBlendMode();
 
         //本体：高细分圆角立方体，逐三角面绘制
         //无敌期改用高光色，让"现在打不中"这件事从颜色上就能读出来

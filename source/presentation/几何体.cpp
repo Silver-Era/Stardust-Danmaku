@@ -53,9 +53,10 @@ namespace Stardust_Barrage
                 constexpr Vector3 face_light{ 0.36f, 0.86f, 0.36f };
 
                 //明暗系数下限：暗面不会全黑，避免立方体丢失轮廓
-                constexpr float shade_floor = 0.58f;
+                //取值偏低是刻意的：玩家改用银白金属材质后，面与面之间需要有足够亮度差才不像一整块平色
+                constexpr float shade_floor = 0.45f;
                 //明暗系数随受光量增长的幅度（受光面最亮为 floor + range）
-                constexpr float shade_range = 0.42f;
+                constexpr float shade_range = 0.55f;
 
                 //面内参数点_取：p = n + u * su + v * sv
                 inline Vector3 face_point_get(const cube_face& face, float su, float sv)
