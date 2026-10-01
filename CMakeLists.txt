@@ -117,10 +117,11 @@ set(SRC_SYSTEM
         source/system/帧推进.cpp
 )
 
-# presentation：字体 / 渲染器 / 特效 / 界面 / 设置界面 / 控件库实现
+# presentation：字体 / 渲染器 / 地形 / 特效 / 界面 / 设置界面 / 控件库实现
 set(SRC_PRESENT
         source/presentation/字体.cpp
         source/presentation/渲染器.cpp
+        source/presentation/地形.cpp
         source/presentation/特效.cpp
         source/presentation/界面.cpp
         source/presentation/设置界面.cpp

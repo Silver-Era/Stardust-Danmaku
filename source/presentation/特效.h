@@ -8,24 +8,25 @@
 
 /*
 特效
-游玩画面的"精细化表现层"：加性光晕、投射物拖尾、命中粒子、死亡冲击环、
+游玩画面的"精细化表现层"：加性光晕、投射物拖尾、枪口迸发、命中粒子、死亡冲击环、
 受击红闪、相机震动，以及背景星空与网格
 
 放在表现层的理由（与 渲染器.h 同一约束）：
 <1>本模块只消费事件与只读实体，不修改任何游戏状态，不持有任何系统对象的引用
-<2>事件驱动：命中 / 击杀 / 受击三类事件由战斗系统发布，本模块订阅后生成对应表现，
-   不反向调用逻辑层，保持"逻辑层不依赖表现层"的单向依赖
+<2>事件驱动：命中 / 击杀 / 受击 / 出膛四类事件由战斗系统与武器系统发布，
+   本模块订阅后生成对应表现，不反向调用逻辑层，保持"逻辑层不依赖表现层"的单向依赖
 
 三个开关（设置界面可调，逐帧现取，改动下一帧即生效）：
 <1>render.hit_particle 关闭时不生成也不绘制粒子与冲击环
 <2>render.bullet_trail 关闭时不绘制投射物拖尾（光晕仍保留，只削减拖尾段）
 <3>render.screen_shake 关闭时不产生相机震动偏移
+枪口迸发不设单独开关：它是"出膛"这一动作的即时反馈，关掉会让射击失去手感
 
 绘制分层（均由渲染器在既有相机内调用，本模块不自建相机）：
 <1>draw_background  相机内、实体下方：地面网格与星空
 <2>draw_glow        相机内、投射物本体之上：投射物泛光与拖尾
    （3D 下底衬式光晕会被本体深度遮挡，故改为本体之后叠加的加性球壳）
-<3>draw_world       相机内、实体上方：粒子与冲击环
+<3>draw_world       相机内、实体上方：枪口迸发、粒子与冲击环
 <4>draw_flash       界面相机内、最上层：受击红闪
 <5>shake_offset     供渲染器换算为世界位移后平移世界相机位姿（屏幕像素）
 
@@ -39,14 +40,14 @@ namespace Stardust_Barrage
         class Effects
         {
         public:
-                //接入事件总线（订阅命中 / 击杀 / 受击三类事件）
+                //接入事件总线（订阅命中 / 击杀 / 受击 / 出膛四类事件）
                 explicit Effects(engine::Event_Broker& broker);
 
                 //禁止拷贝（含不可拷贝的事件节点）
                 Effects(const Effects&) = delete;
                 Effects& operator=(const Effects&) = delete;
 
-                //推进一帧（衰减粒子、冲击环、震动与红闪）
+                //推进一帧（衰减粒子、冲击环、枪口迸发、震动与红闪）
                 void advance(float dt);
                 //清空全部活动特效（重开一局时调用）
                 void reset(void);
@@ -55,7 +56,7 @@ namespace Stardust_Barrage
                 void draw_background(void) const;
                 //绘制投射物泛光与拖尾（相机内、投射物本体之上）
                 void draw_glow(vector<projectile>& list) const;
-                //绘制粒子与冲击环（相机内、实体上方）
+                //绘制枪口迸发、粒子与冲击环（相机内、实体上方）
                 void draw_world(void) const;
                 //绘制受击红闪（界面相机内）
                 void draw_flash(void) const;
@@ -73,6 +74,8 @@ namespace Stardust_Barrage
                 //生成一个扩散冲击环
                 void spawn_ring(const vec2& pos, float radius_end, float thickness,
                         Color color, float life);
+                //生成一次枪口迸发
+                void spawn_muzzle(const vec2& pos, const vec2& dir);
                 //触发相机震动（取较强的一次，不叠加）
                 void trigger_shake(float strength);
 
@@ -110,6 +113,19 @@ namespace Stardust_Barrage
                         Color color{ 255, 255, 255, 255 };
                 };
 
+                //单次枪口迸发
+                struct muzzle
+                {
+                        //枪口位置（世界坐标）
+                        vec2 pos{};
+                        //出膛朝向（单位向量）
+                        vec2 dir{ 1.0f, 0.0f };
+                        //剩余寿命（秒）
+                        float life = 0.0f;
+                        //初始寿命（秒）
+                        float max_life = 1.0f;
+                };
+
                 //背景星点（世界坐标，构造时一次性生成）
                 struct star
                 {
@@ -127,6 +143,8 @@ namespace Stardust_Barrage
                 vector<particle> particle_list;
                 //活动冲击环
                 vector<ring> ring_list;
+                //活动枪口迸发
+                vector<muzzle> muzzle_list;
                 //背景星点
                 vector<star> star_list;
 

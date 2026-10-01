@@ -32,7 +32,7 @@ namespace
 {
         //面板设计尺寸
         constexpr float panel_width = 1000.0f;
-        constexpr float panel_height = 600.0f;
+        constexpr float panel_height = 640.0f;
 
         //两列横向位置与列宽（相对面板左上角）
         constexpr float column_left = 32.0f;
@@ -55,11 +55,11 @@ namespace
         constexpr float combo_width = 274.0f;
 
         //底部按钮与提示
-        constexpr float button_y = 508.0f;
+        constexpr float button_y = 548.0f;
         constexpr float button_height = 38.0f;
         constexpr float button_margin = 32.0f;
         constexpr float button_gap = 16.0f;
-        constexpr float hint_y = 562.0f;
+        constexpr float hint_y = 602.0f;
 
         //文字设计字号
         constexpr float title_text_size = 26.0f;
@@ -88,6 +88,7 @@ namespace
                         && left.render.bullet_trail == right.render.bullet_trail
                         && left.render.hit_particle == right.render.hit_particle
                         && left.render.show_fps == right.render.show_fps
+                        && left.render.terrain_detail == right.render.terrain_detail
                         && left.window.fullscreen == right.window.fullscreen
                         && left.window.resolution_index == right.window.resolution_index
                         && left.window.view_zoom == right.window.view_zoom;
@@ -236,6 +237,8 @@ settings_action Settings_Panel::draw(void)
                 &draft.render.hit_particle);
         switch_row(column_left, row_y(group_second_y, 3), text::settings_show_fps,
                 &draft.render.show_fps);
+        switch_row(column_left, row_y(group_second_y, 4), text::settings_terrain_detail,
+                &draft.render.terrain_detail);
 
         //----- 右列上：战斗 -----
         group_header(column_right, group_first_y, text::settings_group_combat);

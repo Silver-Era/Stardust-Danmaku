@@ -101,6 +101,7 @@ namespace Stardust_Barrage::text
         inline constexpr const char* settings_bullet_trail = "投射物拖尾";
         inline constexpr const char* settings_hit_particle = "命中粒子";
         inline constexpr const char* settings_show_fps = "帧率显示";
+        inline constexpr const char* settings_terrain_detail = "地形细节";
 
         //窗口组
         inline constexpr const char* settings_fullscreen = "全屏";
@@ -166,6 +167,7 @@ namespace Stardust_Barrage::text
                 settings_bullet_trail,
                 settings_hit_particle,
                 settings_show_fps,
+                settings_terrain_detail,
                 settings_fullscreen,
                 settings_resolution,
                 settings_view_zoom,

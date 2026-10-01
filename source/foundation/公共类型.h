@@ -157,6 +157,8 @@ namespace Stardust_Barrage
         inline constexpr const char* event_tag_wave = "Wave";
         //玩家受击事件标签（载荷：hp / max_hp）
         inline constexpr const char* event_tag_hurt = "Hurt";
+        //玩家出膛事件标签（载荷：pos_x / pos_y / aim_x / aim_y；表现层据此生成枪口迸发）
+        inline constexpr const char* event_tag_fire = "Fire";
 
         //配置装载事件标签（载荷：即配置文件 JSON 本体）
         inline constexpr const char* event_tag_load = "Load";

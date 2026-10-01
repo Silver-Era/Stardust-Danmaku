@@ -3,12 +3,19 @@
 
 /*
 武器实现
+
+出膛是"生成"动作，故必须发生在主循环重建世界索引之前（见 帧推进.h 的帧序约定）；
+Fire 事件在出膛的同一处发布，表现层因此与弹丸出生严格同帧，不会有延迟感。
 */
 
 using namespace Stardust_Barrage;
 
-//构造
-Weapon_System::Weapon_System(void) = default;
+//接入事件总线
+Weapon_System::Weapon_System(engine::Event_Broker& broker)
+        : node(broker, "Weapon_System", vector<engine::event>{}, nullptr)
+{
+        //纯发送方：出膛时发布 Fire 事件，不订阅任何事件
+}
 
 //推进一帧
 void Weapon_System::update(Entity_Store& store)
@@ -44,6 +51,9 @@ void Weapon_System::update(Entity_Store& store)
                 setting::weapon_range / setting::weapon_bullet_speed,
                 bullet_owner::player);
 
+        //枪口迸发：把出膛位置与朝向交给表现层（表现层只画效果，不改任何状态）
+        publish_fire(hero.pos, hero.aim);
+
         //重置冷却
         hero.fire_timer = fight.weapon_cooldown;
         shot_num++;
@@ -59,4 +69,21 @@ int Weapon_System::shot_fired(void) const
 void Weapon_System::reset(void)
 {
         shot_num = 0;
+}
+
+//发布出膛事件
+void Weapon_System::publish_fire(const vec2& pos, const vec2& aim)
+{
+        shared_ptr<engine::event> evt = node.build_event(event_category_combat, event_tag_fire);
+
+        //引擎 build 内部 new(nothrow)，分配失败返回空指针，必须判空
+        if (evt == nullptr)
+                return;
+
+        evt->config["pos_x"] = pos.x;
+        evt->config["pos_y"] = pos.y;
+        evt->config["aim_x"] = aim.x;
+        evt->config["aim_y"] = aim.y;
+
+        node.send(evt);
 }

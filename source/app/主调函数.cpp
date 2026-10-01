@@ -124,7 +124,7 @@ int main(int argc, char** argv)
         //---------- 游戏系统 ----------
         World world;
         Entity_Store store;
-        Weapon_System weapon;
+        Weapon_System weapon(broker);
         Wave_System wave(broker);
         Combat_System combat(broker);
         Renderer renderer(broker);

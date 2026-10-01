@@ -174,8 +174,9 @@ namespace
         //武器检查
         bool weapon_check(void)
         {
+                engine::Event_Broker broker;
                 Entity_Store store;
-                Weapon_System weapon;
+                Weapon_System weapon(broker);
 
                 //玩家（开局位于地图中心 0,0）右侧 300 像素处放一只小兵（射程 420 内）
                 uint64_t foe_id = store.spawn_enemy({ 300.0f, 0.0f }, { 0.0f, 0.0f },
@@ -471,7 +472,7 @@ int Stardust_Barrage::soak::run(int seconds)
 
         World world;
         Entity_Store store;
-        Weapon_System weapon;
+        Weapon_System weapon(broker);
         Wave_System wave(broker);
         Combat_System combat(broker);
 

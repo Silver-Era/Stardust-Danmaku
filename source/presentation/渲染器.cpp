@@ -149,10 +149,13 @@ void Renderer::advance(float dt)
         effects.advance(dt);
 }
 
-//清空活动特效
+//清空活动特效并重铺地表
 void Renderer::reset(void)
 {
         effects.reset();
+
+        //地表随开局重新生成：河道走向、草皮色斑与植被分布每局都不同
+        terrain.regenerate();
 }
 
 //绘制游玩画面
@@ -188,8 +191,11 @@ void Renderer::draw_play(const frame_view& view) const
 
         BeginMode3D(cam);
 
-        //背景在最底层
+        //背景在最底层（星空与参考网格）
         effects.draw_background();
+
+        //地表紧接背景：草地、河道与植被都贴在地面上下，故居于所有实体之下
+        terrain.draw();
 
         draw_map_border();
 
@@ -296,42 +302,103 @@ void Renderer::draw_player(const player& hero) const
         }
 
         Vector2 center{ hero.pos.x, hero.pos.y };
-
-        /*
-        绘制顺序自下而上：地面光池与光环先落地，再画瞄准线、本体球与顶盖高光
-        地面元素贴地铺开，与悬空的本体球在深度上不重叠，不会被球面遮挡
-        */
         float body_r = hero.radius * 1.35f;
         float body_y = setting::hero_render_height;
+        float now = static_cast<float>(GetTime());
 
-        //地面发光池与描边环（加性，使玩家在密集敌群中始终显眼）
+        /*
+        绘制顺序自下而上：地面光池与光环先落地，再画瞄准线，最后叠氤氲光团
+        地面元素贴地铺开，与悬空的光团在深度上不重叠，不会被球壳遮挡
+        */
         BeginBlendMode(BLEND_ADDITIVE);
         draw_ground_pool(hero.pos, hero.radius * 2.8f, fade_glow(color_hero, 0.18f));
         EndBlendMode();
         draw_ground_ring(hero.pos, hero.radius * 2.2f, 0.0f, fade_glow(color_hero, 0.35f));
 
-        //瞄准指示线：自本体球心沿朝向水平伸出
+        //瞄准指示线：自光团中心沿朝向水平伸出
         Vector3 aim_from{ center.x, body_y, center.y };
         Vector3 aim_to{ center.x + hero.aim.x * 30.0f, body_y,
                 center.y + hero.aim.y * 30.0f };
         DrawLine3D(aim_from, aim_to, color_aim);
 
-        //本体球与地面轮廓环（玩家只有一个，可用较高分段保证球面圆润）
-        DrawSphereEx(Vector3{ center.x, body_y, center.y }, body_r, 8, 8, color_hero);
-        draw_ground_ring(hero.pos, body_r, 0.0f, color_text);
+        /*
+        氤氲光团：三层脉动球壳 + 三颗游动雾核 + 两道缓慢旋转的光带
+        <1>球壳由内向外半径递增、透明度递减，叠出"雾"的层次；各层相位不同，
+           故外形持续缓慢起伏，而不是一颗规整的球
+        <2>雾核沿各自轨道在光团内部游走，让内部有流动感
+        <3>光带是绕倾斜轴的细圆环，为光团勾出松散的边界
+        全部加性混合：光团是"发光"而非"不透明"，压在敌人身上也不会把画面压暗，
+        同时借加性叠加自然形成"中心最亮、边缘化开"的氤氲感
+        */
+        BeginBlendMode(BLEND_ADDITIVE);
 
-        //顶盖高光：叠一颗小亮球，形成球面受光感
-        DrawSphereEx(Vector3{ center.x, body_y + body_r * 0.75f, center.y },
-                body_r * 0.42f, 5, 5, color_hero_core);
+        for (int layer = 0; layer < 3; layer++)
+        {
+                float phase = now * (0.85f + 0.21f * layer) + 1.7f * layer;
+                float pulse = 0.5f + 0.5f * sinf(phase);
+                float radius = body_r * (1.15f + 0.34f * layer + 0.09f * pulse);
+                float alpha = (0.16f - 0.033f * layer) * (0.70f + 0.30f * pulse);
+
+                DrawSphereEx(Vector3{ center.x, body_y, center.y }, radius, 8, 8,
+                        fade_glow(color_hero, alpha));
+        }
+
+        //游动雾核：三颗小球各走一条椭圆轨道，高度也在缓慢升降
+        for (int i = 0; i < 3; i++)
+        {
+                float t = now * (1.05f + 0.29f * i) + 2.1f * i;
+                float orbit = body_r * (0.48f + 0.20f * i);
+
+                Vector3 spot{ center.x + cosf(t) * orbit,
+                        body_y + sinf(t * 0.73f) * body_r * 0.55f,
+                        center.y + sinf(t) * orbit };
+
+                DrawSphereEx(spot, body_r * (0.30f - 0.05f * i), 5, 5,
+                        fade_glow(color_hero_core, 0.42f));
+        }
+
+        //光带：绕随时间转动的倾斜轴画圆，形成缓慢翻滚的雾环
+        for (int i = 0; i < 2; i++)
+        {
+                float t = now * 0.55f + 1.6f * i;
+                float radius = body_r * (1.55f + 0.30f * i);
+                Vector3 axis{ cosf(t), 0.12f, sinf(t) };
+                Vector3 ring_center{ center.x, body_y + sinf(t * 0.9f) * body_r * 0.35f,
+                        center.y };
+
+                DrawCircle3D(ring_center, radius, axis, 82.0f, fade_glow(color_hero, 0.20f));
+        }
+
+        EndBlendMode();
+
+        //内核：一颗小而极亮的球，确保玩家位置在混战里始终一眼可辨
+        DrawSphereEx(Vector3{ center.x, body_y, center.y }, body_r * 0.52f, 8, 8,
+                color_hero_core);
+
+        //地面轮廓环：标出玩家的碰撞半径
+        draw_ground_ring(hero.pos, body_r, 0.0f, color_text);
 }
 
 //绘制敌人
 void Renderer::draw_enemies(vector<enemy>& list) const
 {
+        //可视区裁剪：细节化之后单个敌人的图元数上升，故先按视野剔除
+        const vec2& focus = view::focus();
+        float cull_w = view::visible_half_width() + 60.0f;
+        float cull_h = view::visible_half_height() + 60.0f;
+
+        //细节门限：远离视野中心的敌人只保留躯干与晶尖，省下双臂与手指
+        constexpr float detail_range = 900.0f;
+
+        float now = static_cast<float>(GetTime());
+
         for (enemy& foe : list)
         {
                 //已回收槽位跳过
                 if (!foe.valid())
+                        continue;
+
+                if (fabs(foe.pos.x - focus.x) > cull_w || fabs(foe.pos.y - focus.y) > cull_h)
                         continue;
 
                 //按类型取色，受击期间闪白
@@ -346,12 +413,14 @@ void Renderer::draw_enemies(vector<enemy>& list) const
 
                 Vector2 center{ foe.pos.x, foe.pos.y };
 
-                /*
-                几何形态：上下等径的柱体表示"站立的小兵/精英"，顶面单独铺一层亮色
-                小圆柱作为顶盖高光，避免与本体柱共面导致的深度闪烁
-                */
-                float body_h = elite ? setting::elite_render_height
-                        : setting::enemy_render_height;
+                //身高（3D 的 y 方向）与体宽：精英整体大一号
+                float body_h = elite ? setting::elite_render_height : setting::enemy_render_height;
+                float half_w = foe.radius * (elite ? 1.05f : 0.95f);
+
+                float offset_x = foe.pos.x - focus.x;
+                float offset_y = foe.pos.y - focus.y;
+                bool detail = (offset_x * offset_x + offset_y * offset_y)
+                        <= detail_range * detail_range;
 
                 //发光底衬：精英更亮更大以突出威胁等级
                 BeginBlendMode(BLEND_ADDITIVE);
@@ -363,15 +432,88 @@ void Renderer::draw_enemies(vector<enemy>& list) const
                 if (elite)
                         draw_ground_ring(foe.pos, foe.radius + 5.0f, 0.0f, color_elite);
 
-                //本体柱体（底面略收，模拟立柱的收分；分段数取低以控顶点开销）
-                DrawCylinderEx(Vector3{ center.x, 0.0f, center.y },
-                        Vector3{ center.x, body_h, center.y }, foe.radius,
-                        foe.radius * 0.9f, 10, body);
+                /*
+                朝向：敌人每帧朝玩家重算速度方向，故速度方向即"面朝方向"；
+                双臂沿它的垂直方向向两侧张开，于是敌人始终像张开双手扑过来。
+                摆动相位取世界坐标，避免整群敌人同步摆臂而被一眼看穿
+                */
+                float face_x = 1.0f;
+                float face_z = 0.0f;
+                float speed = sqrtf(foe.vel.x * foe.vel.x + foe.vel.y * foe.vel.y);
+                if (speed > 1e-3f)
+                {
+                        face_x = foe.vel.x / speed;
+                        face_z = foe.vel.y / speed;
+                }
 
-                //顶盖高光
+                //横向单位向量（与朝向垂直）
+                float side_x = -face_z;
+                float side_z = face_x;
+
+                //肢体尺寸统一由体半径派生，故小兵与精英共用同一套比例
+                float arm_r = foe.radius * (elite ? 0.30f : 0.24f);
+                float arm_len = foe.radius * (elite ? 1.45f : 1.15f);
+                float hand_r = foe.radius * (elite ? 0.44f : 0.36f);
+                float finger_len = foe.radius * (elite ? 0.85f : 0.66f);
+                float shoulder_y = body_h * 0.70f;
+
+                //---------- 双臂：先画，再由躯干盖住臂根，手臂便像是自体内伸出 ----------
+                for (int side = -1; side <= 1; side += 2)
+                {
+                        float swing = sinf(now * 2.2f + (foe.pos.x + foe.pos.y) * 0.013f
+                                + (side > 0 ? 1.6f : 0.0f)) * 0.18f;
+
+                        Vector3 shoulder{ center.x + side_x * side * half_w * 0.72f, shoulder_y,
+                                center.y + side_z * side * half_w * 0.72f };
+
+                        float palm_y = shoulder_y + swing * body_h * 0.16f;
+                        Vector3 palm{ shoulder.x + side_x * side * arm_len, palm_y,
+                                shoulder.z + side_z * side * arm_len };
+
+                        //臂杆：四棱柱，与躯干的六棱形成"晶体零件"的统一语汇
+                        DrawCylinderEx(shoulder, palm, arm_r, arm_r * 0.8f, 4, body);
+
+                        if (!detail)
+                                continue;
+
+                        //手掌：一块短粗的棱块
+                        DrawCylinderEx(Vector3{ palm.x, palm_y - hand_r * 0.5f, palm.z },
+                                Vector3{ palm.x, palm_y + hand_r * 0.5f, palm.z },
+                                hand_r, hand_r * 0.82f, 4, core);
+
+                        //三根手指：绕掌心呈扇形张开，指尖略微上翘
+                        float base_x = side_x * side;
+                        float base_z = side_z * side;
+
+                        for (int finger = -1; finger <= 1; finger++)
+                        {
+                                float fan = static_cast<float>(finger) * 0.42f;
+                                float cos_fan = cosf(fan);
+                                float sin_fan = sinf(fan);
+                                float tip_x = base_x * cos_fan - base_z * sin_fan;
+                                float tip_z = base_x * sin_fan + base_z * cos_fan;
+
+                                Vector3 tip{ palm.x + tip_x * finger_len,
+                                        palm_y + finger_len * 0.22f,
+                                        palm.z + tip_z * finger_len };
+
+                                DrawCylinderEx(palm, tip, arm_r * 0.42f, arm_r * 0.20f, 4, core);
+                        }
+                }
+
+                //---------- 躯干：大棱晶块（六棱柱，上下略收） ----------
+                DrawCylinderEx(Vector3{ center.x, 0.0f, center.y },
+                        Vector3{ center.x, body_h, center.y }, half_w, half_w * 0.82f, 6, body);
+
+                //腰线：一圈更亮的薄棱环，把躯干分成胸与腹，避免一根光柱竖到底
+                DrawCylinderEx(Vector3{ center.x, body_h * 0.46f, center.y },
+                        Vector3{ center.x, body_h * 0.54f, center.y }, half_w * 0.90f,
+                        half_w * 0.90f, 6, core);
+
+                //晶尖：顶面收成一个小锥，棱晶感由此而来
                 DrawCylinderEx(Vector3{ center.x, body_h, center.y },
-                        Vector3{ center.x, body_h + 1.5f, center.y }, foe.radius * 0.9f,
-                        foe.radius * 0.9f, 8, core);
+                        Vector3{ center.x, body_h + body_h * 0.20f, center.y }, half_w * 0.82f,
+                        half_w * 0.16f, 6, core);
         }
 }
 
@@ -383,14 +525,47 @@ void Renderer::draw_projectiles(vector<projectile>& list) const
                 if (!shot.valid())
                         continue;
 
-                //本体为高亮实心球；泛光与拖尾由特效模块在本体之后叠加
+                //本体颜色按归属方区分；泛光与拖尾由特效模块在本体之后叠加
                 Color body = (shot.owner == bullet_owner::player) ? color_shot_player
                         : color_shot_enemy;
 
-                //弹丸为悬空小球，离地高度便于在俯视下与地面网格拉开层次
+                float shot_y = setting::projectile_render_height;
+
+                if (shot.owner == bullet_owner::player)
+                {
+                        /*
+                        玩家弹：光梭
+                        沿速度方向拉长的柱体 + 前端实心球 + 尾端收细的小球，
+                        读作"射出去的一道光矢"，与敌方弹的圆球一眼可分。
+                        玩家弹速度恒定，故速度方向即弹体朝向
+                        */
+                        float speed = sqrtf(shot.vel.x * shot.vel.x + shot.vel.y * shot.vel.y);
+                        float dir_x = 1.0f;
+                        float dir_z = 0.0f;
+                        if (speed > 1e-3f)
+                        {
+                                dir_x = shot.vel.x / speed;
+                                dir_z = shot.vel.y / speed;
+                        }
+
+                        float half_len = shot.radius * 2.1f;
+
+                        Vector3 head{ shot.pos.x + dir_x * half_len, shot_y,
+                                shot.pos.y + dir_z * half_len };
+                        Vector3 tail{ shot.pos.x - dir_x * half_len, shot_y,
+                                shot.pos.y - dir_z * half_len };
+
+                        DrawCylinderEx(tail, head, shot.radius * 0.80f, shot.radius * 0.80f, 6,
+                                body);
+                        DrawSphereEx(head, shot.radius * 0.95f, 5, 5, body);
+                        DrawSphereEx(tail, shot.radius * 0.55f, 4, 4, body);
+
+                        continue;
+                }
+
+                //敌方弹：悬空小球，离地高度便于在俯视下与地面网格拉开层次
                 //弹丸数量可达数百，分段数取低：半径仅 4~5 世界单位，低分段已足够圆润
-                DrawSphereEx(Vector3{ shot.pos.x, setting::projectile_render_height,
-                        shot.pos.y }, shot.radius, 4, 4, body);
+                DrawSphereEx(Vector3{ shot.pos.x, shot_y, shot.pos.y }, shot.radius, 4, 4, body);
         }
 }
 

@@ -100,6 +100,8 @@ namespace Stardust_Barrage::config
                                 out.render.hit_particle = group.value("hit_particle",
                                         out.render.hit_particle);
                                 out.render.show_fps = group.value("show_fps", out.render.show_fps);
+                                out.render.terrain_detail = group.value("terrain_detail",
+                                        out.render.terrain_detail);
                         }
 
                         //窗口组
@@ -139,7 +141,8 @@ namespace Stardust_Barrage::config
                                 { "screen_shake", value.render.screen_shake },
                                 { "bullet_trail", value.render.bullet_trail },
                                 { "hit_particle", value.render.hit_particle },
-                                { "show_fps", value.render.show_fps }
+                                { "show_fps", value.render.show_fps },
+                                { "terrain_detail", value.render.terrain_detail }
                         };
 
                         out["window"] = {

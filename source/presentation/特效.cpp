@@ -26,15 +26,19 @@ namespace
         constexpr int particle_cap = 900;
         //同时存在的冲击环上限
         constexpr int ring_cap = 64;
+        //同时存在的枪口迸发上限（射击间隔远大于其寿命，正常只会有一两个）
+        constexpr int muzzle_cap = 32;
         //背景星点数
         constexpr int star_count = 720;
         //受击红闪时长（秒）
         constexpr float flash_max = 0.32f;
+        //枪口迸发时长（秒）：出膛是一瞬间的事，闪光必须短促，长了就变成"拖着一团光"
+        constexpr float muzzle_life = 0.085f;
         //角度制转弧度
         constexpr float deg_to_rad = 0.017453292f;
 
-        //背景网格线
-        constexpr Color color_grid{ 36, 48, 76, 70 };
+        //背景网格线（地表铺上草地后网格成为参考线，故透明度压到原值的三分之一）
+        constexpr Color color_grid{ 36, 48, 76, 24 };
         //星点色
         constexpr Color color_star{ 200, 214, 255, 255 };
         //玩家弹色（与渲染器一致，用于光晕与拖尾）
@@ -68,12 +72,14 @@ Effects::Effects(engine::Event_Broker& broker)
         : node(broker, "Effects",
                 { engine::event("", "", event_category_combat, event_tag_hit),
                   engine::event("", "", event_category_combat, event_tag_death),
-                  engine::event("", "", event_category_combat, event_tag_hurt) },
+                  engine::event("", "", event_category_combat, event_tag_hurt),
+                  engine::event("", "", event_category_combat, event_tag_fire) },
                 [this](shared_ptr<engine::event> evt) { on_event(evt); })
 {
         //预留容量：避免战斗高峰期粒子生成触发反复扩容
         particle_list.reserve(particle_cap);
         ring_list.reserve(ring_cap);
+        muzzle_list.reserve(muzzle_cap);
         star_list.reserve(star_count);
 
         //背景星点：铺满整张地图，位置一次性确定，此后不再变动
@@ -110,6 +116,11 @@ void Effects::advance(float dt)
                 r.life -= dt;
         erase_if(ring_list, [](const ring& r) { return r.life <= 0.0f; });
 
+        //枪口迸发
+        for (muzzle& m : muzzle_list)
+                m.life -= dt;
+        erase_if(muzzle_list, [](const muzzle& m) { return m.life <= 0.0f; });
+
         //红闪
         if (flash_time > 0.0f)
         {
@@ -133,6 +144,7 @@ void Effects::reset(void)
 {
         particle_list.clear();
         ring_list.clear();
+        muzzle_list.clear();
         shake_strength = 0.0f;
         shake_clock = 0.0f;
         flash_time = 0.0f;
@@ -207,11 +219,30 @@ void Effects::draw_glow(vector<projectile>& list) const
                 if (speed <= 1e-3f)
                         continue;
 
-                float length = player_side ? 28.0f : 18.0f;
+                float length = player_side ? 40.0f : 18.0f;
                 Vector3 head{ shot.pos.x, shot_y, shot.pos.y };
                 Vector3 tail{ shot.pos.x - shot.vel.x / speed * length, shot_y,
                         shot.pos.y - shot.vel.y / speed * length };
                 Vector3 mid{ (tail.x + head.x) * 0.5f, shot_y, (tail.z + head.z) * 0.5f };
+
+                if (player_side)
+                {
+                        /*
+                        玩家弹：拖尾更长、分三段由暗到亮，并随时间轻微脉动
+                        脉动相位掺入弹体坐标，使同屏多发的闪烁彼此错开，
+                        整片弹幕看起来是"活的"而不是一起呼吸
+                        */
+                        float pulse = 0.85f + 0.15f * sinf(static_cast<float>(GetTime()) * 12.0f
+                                + shot.pos.x * 0.05f);
+
+                        Vector3 quarter{ (tail.x + mid.x) * 0.5f, shot_y,
+                                (tail.z + mid.z) * 0.5f };
+
+                        DrawLine3D(tail, quarter, fade(core, 0.16f * pulse));
+                        DrawLine3D(quarter, mid, fade(core, 0.34f * pulse));
+                        DrawLine3D(mid, head, fade(core, 0.62f * pulse));
+                        continue;
+                }
 
                 DrawLine3D(tail, mid, fade(core, 0.22f));
                 DrawLine3D(mid, head, fade(core, 0.50f));
@@ -240,6 +271,24 @@ void Effects::draw_world(void) const
                 if (r.thickness > 2.5f)
                         DrawCircle3D(center, radius - r.thickness * 0.5f,
                                 Vector3{ 1.0f, 0.0f, 0.0f }, 90.0f, fade(r.color, k * 0.5f));
+        }
+
+        /*
+        枪口迸发：自枪口沿出膛方向甩出的一小段光锥 + 原位一颗亮核，
+        随寿命缩短并淡出；寿命仅 0.085 秒，故看到的永远是"刚出膛的那一瞬"
+        */
+        for (const muzzle& m : muzzle_list)
+        {
+                float k = m.life / m.max_life;
+                float y = setting::hero_render_height;
+                Vector3 muzzle_at{ m.pos.x, y, m.pos.y };
+                Vector3 burst_to{ m.pos.x + m.dir.x * (12.0f + 16.0f * k), y,
+                        m.pos.y + m.dir.y * (12.0f + 16.0f * k) };
+
+                DrawCylinderEx(muzzle_at, burst_to, 1.2f + 6.0f * k, 0.4f, 6,
+                        fade(color_shot_player, k * 0.55f));
+                DrawSphereEx(muzzle_at, 2.0f + 4.0f * k, 6, 6,
+                        fade(color_shot_player, k * 0.80f));
         }
 
         //粒子：悬空的发光小球，随寿命缩小并淡出（与地面冲击环拉开层次）
@@ -298,7 +347,8 @@ void Effects::on_event(shared_ptr<engine::event> evt)
         {
                 float x = evt->config.value("pos_x", 0.0f);
                 float y = evt->config.value("pos_y", 0.0f);
-                burst(vec2{ x, y }, 4, color_spark, 40.0f, 160.0f, 0.14f, 0.30f);
+                //火花给足数量并略微收窄速度区间：读作"撞出一簇火星"，而非四散成雾
+                burst(vec2{ x, y }, 6, color_spark, 50.0f, 170.0f, 0.16f, 0.32f);
         }
         //击杀：按类型给出差异化的爆散与冲击环
         else if (evt->tag == event_tag_death)
@@ -325,6 +375,15 @@ void Effects::on_event(shared_ptr<engine::event> evt)
         {
                 trigger_shake(10.0f);
                 flash_time = flash_max;
+        }
+        //玩家出膛：枪口迸发（位置与朝向由武器系统写入载荷）
+        else if (evt->tag == event_tag_fire)
+        {
+                float x = evt->config.value("pos_x", 0.0f);
+                float y = evt->config.value("pos_y", 0.0f);
+                vec2 dir{ evt->config.value("aim_x", 1.0f), evt->config.value("aim_y", 0.0f) };
+
+                spawn_muzzle(vec2{ x, y }, dir);
         }
 }
 
@@ -380,6 +439,26 @@ void Effects::spawn_ring(const vec2& pos, float radius_end, float thickness, Col
         r.color = color;
 
         ring_list.push_back(r);
+}
+
+//生成一次枪口迸发
+void Effects::spawn_muzzle(const vec2& pos, const vec2& dir)
+{
+        if (static_cast<int>(muzzle_list.size()) >= muzzle_cap)
+                return;
+
+        muzzle m;
+        m.pos = pos;
+        m.dir = vec_normalize(dir);
+
+        //朝向退化（零向量）时兜底为 +X，避免光锥长度为零而看不见
+        if (m.dir.x == 0.0f && m.dir.y == 0.0f)
+                m.dir = vec2{ 1.0f, 0.0f };
+
+        m.life = muzzle_life;
+        m.max_life = muzzle_life;
+
+        muzzle_list.push_back(m);
 }
 
 //触发相机震动

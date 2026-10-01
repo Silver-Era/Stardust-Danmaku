@@ -192,6 +192,70 @@ namespace Stardust_Barrage::setting
         inline constexpr float star_render_height = 4.0f;
         //地面光环与光池离地高度（略高于地面，避免与网格线重叠闪烁）
         inline constexpr float ground_ring_height = 1.0f;
+
+        //========================================================================
+        // 十二、地表与植被（纯呈现，不参与任何玩法判定）
+        //    世界坐标 (x, y) 映射到 3D (x, 0, y)，故本组"高度"均为 3D 的 y 值。
+        //    各图层由低到高分层铺开且互不共面：共面会导致深度测试抖动（闪烁）。
+        //    是否绘制草丛与花朵另受设置项 render.terrain_detail 控制，
+        //    草地与河道始终绘制，保证关掉细节后地表仍然成立
+        //========================================================================
+
+        //草地底色平面高度
+        inline constexpr float ground_base_height = -0.60f;
+        //草皮色斑高度（叠于底色之上，形成深浅不均的草皮）
+        inline constexpr float ground_patch_height = -0.45f;
+        //河岸浅滩高度
+        inline constexpr float river_bank_height = -0.30f;
+        //河面高度
+        inline constexpr float river_surface_height = -0.15f;
+
+        //河道中心线采样步长（世界单位）：越小河道越平滑，代价是铺设的条带更多
+        inline constexpr float river_sample_step = 140.0f;
+        //河道蜿蜒主振幅与次振幅（世界单位）——两者之和须小于地图半宽，否则河道会出图
+        inline constexpr float river_bend_amplitude_main = 1400.0f;
+        inline constexpr float river_bend_amplitude_sub = 700.0f;
+        //河道蜿蜒主波长与次波长（世界单位）
+        inline constexpr float river_bend_wavelength_main = 3600.0f;
+        inline constexpr float river_bend_wavelength_sub = 1300.0f;
+        //河面半宽基准与沿程波动幅度（世界单位）
+        inline constexpr float river_half_width = 150.0f;
+        inline constexpr float river_half_width_swing = 55.0f;
+        //河岸浅滩在河面之外的额外宽度
+        inline constexpr float river_bank_extra = 46.0f;
+        //出生点附近允许的河道中心线最大偏移：
+        //相位若随机得更远，河道就整条绕到地图边角，开局视野里一滴水都看不到，
+        //故生成时据此做拒绝采样（只影响开局观感，不参与任何玩法判定）
+        inline constexpr float river_birth_offset_limit = 420.0f;
+
+        //草皮色斑数量与半径范围（世界单位）
+        inline constexpr int ground_patch_count = 96;
+        inline constexpr float ground_patch_radius_min = 180.0f;
+        inline constexpr float ground_patch_radius_max = 640.0f;
+
+        //植被采样网格边长（世界单位）：每格随机撒一撮植被，格小则密
+        inline constexpr float vegetation_cell = 36.0f;
+        //单个网格内随机生成的草株数上限（实际取 0 ~ 该值）
+        inline constexpr int vegetation_grass_per_cell = 4;
+        //单个网格内生成花朵的概率（百分比）
+        inline constexpr int vegetation_flower_percent = 8;
+        //草株高度范围（3D 的 y 方向）
+        inline constexpr float grass_height_min = 16.0f;
+        inline constexpr float grass_height_max = 34.0f;
+        //草株根部宽度范围
+        inline constexpr float grass_width_min = 3.0f;
+        inline constexpr float grass_width_max = 7.0f;
+        //花朵尺寸（花瓣面半径）
+        inline constexpr float flower_size = 11.0f;
+
+        //每段河道两岸的碎石数量与半径范围
+        inline constexpr int river_pebble_per_segment = 3;
+        inline constexpr float pebble_radius_min = 4.0f;
+        inline constexpr float pebble_radius_max = 11.0f;
+
+        //地表植被的可见性余量（世界单位）：略大于可视区半尺寸，
+        //使植被在相机移动时不会于画面边缘突兀地"跳"出来
+        inline constexpr float terrain_cull_margin = 140.0f;
 }
 
 #endif

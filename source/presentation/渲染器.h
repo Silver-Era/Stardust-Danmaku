@@ -6,6 +6,7 @@
 #include "../entity/实体.h"
 #include "../communication/事件总线.h"
 #include "特效.h"
+#include "地形.h"
 
 /*
 渲染器
@@ -81,6 +82,9 @@ namespace Stardust_Barrage
                 void draw_hud(const frame_view& view) const;
                 //绘制滚动提示
                 void draw_notices(const frame_view& view) const;
+
+                //地表图层（草地 / 河道 / 草丛与花朵 / 河岸碎石）
+                Terrain terrain;
 
                 //精细化表现层（光晕 / 拖尾 / 粒子 / 冲击环 / 红闪 / 震动 / 星空网格）
                 Effects effects;
