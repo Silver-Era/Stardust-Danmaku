@@ -98,8 +98,8 @@ namespace Stardust_Barrage::setting
         //小兵击杀得分
         inline constexpr int normal_score = 10;
 
-        //精英半径
-        inline constexpr float elite_radius = 18.0f;
+        //精英半径（同时是碰撞半径；放大以与小怪拉开更明显的体量差）
+        inline constexpr float elite_radius = 23.0f;
         //精英生命（够厚以持续释放弹幕，但不能厚到永不可清）
         inline constexpr int elite_hp = 160;
         //精英速度
@@ -183,7 +183,7 @@ namespace Stardust_Barrage::setting
         //小兵柱体高度
         inline constexpr float enemy_render_height = 20.0f;
         //精英柱体高度
-        inline constexpr float elite_render_height = 32.0f;
+        inline constexpr float elite_render_height = 42.0f;
         //弹丸球心离地高度
         inline constexpr float projectile_render_height = 16.0f;
         //粒子球心离地高度
@@ -259,39 +259,23 @@ namespace Stardust_Barrage::setting
 
         //========================================================================
         // 十三、实体几何呈现（纯呈现，不参与任何玩法判定）
-        //    玩家为高细分的圆角立方体：每面 subdiv² 个网格格、每格两个三角形，
-        //    故三角形总数为 6 × subdiv² × 2，细分越高圆角越平滑、顶点开销同步上升。
+        //    玩家为竖直八面体：赤道四个顶点 + 上下各一个尖点，共 8 个三角面、12 条棱。
         //    敌人几何的比例系数（角长 / 臂长 / 爪长 / 刺长等）由渲染器按体半径现算，
         //    因其随实体类型与尺寸变化，不属于"固定数值"，故不进本组；
-        //    精英形体依据用户提供的参考图：菱形核心 + 顶部双角 + 头冠 + 肩甲
+        //    精英形体依据用户提供的参考图：竖直长八面体核心 + 顶部双角 + 头冠 + 肩甲
         //    + 分段棱锥臂 + 弯钩爪 + 下摆刺
         //========================================================================
 
-        //玩家立方体每面细分格数（取 6 时为每面 72 个三角形、合计 432 个）
-        inline constexpr int hero_cube_subdiv = 6;
-        //玩家立方体的圆角指数：越大越接近纯立方体，越小越接近球（2 即为球）
-        inline constexpr float hero_cube_round_power = 6.0f;
-        //玩家立方体半边长 ÷ 玩家碰撞半径
-        inline constexpr float hero_cube_half_size = 1.15f;
-        //玩家立方体绕竖直轴的自转角速度（弧度/秒）
-        inline constexpr float hero_cube_spin_speed = 0.55f;
-        //玩家立方体的呼吸缩放幅度（缩放系数在 1±该值之间脉动）
-        inline constexpr float hero_cube_breathe = 0.045f;
-        //玩家立方体表面花纹的内缩比例档数（含最外档的棱线高光，故为 3）
-        inline constexpr int hero_cube_pattern_ring = 3;
-        /*
-        花纹各档的内缩比例（沿面的参数空间，1 为贴边、0 为面心）
-        <1>最外档贴近棱边，绘制时改用近白色，充作十二根棱的高光——
-           金属块最典型的光学特征就在棱上，这一档同时顶替原先"外发光球壳"承担的发光轮廓职责
-        <2>内侧两档为回字纹本体、面心另有菱形，配色较外档略暗，避免整块过曝成一片白
-        <3>最外档取 0.97 而未贴满 1：与棱之间留一道窄缝，高光线才不会与棱本身叠成一条粗边
-        */
-        inline constexpr float hero_cube_pattern_ratio[hero_cube_pattern_ring] =
-                { 0.97f, 0.72f, 0.46f };
-        //花纹方框每边的采样段数（每档方框共 4 倍该段数）
-        inline constexpr int hero_cube_pattern_segment = 3;
-        //花纹浮出表面的比例（避免与三角面共面而深度抖动或被完全遮挡）
-        inline constexpr float hero_cube_pattern_lift = 1.006f;
+        //玩家八面体赤道半径 ÷ 玩家碰撞半径
+        inline constexpr float hero_octa_radius_scale = 1.15f;
+        //玩家八面体上下尖点高度 ÷ 赤道半径（大于 1 即为竖直拉长）
+        inline constexpr float hero_octa_height_scale = 1.60f;
+        //玩家八面体绕竖直轴的自转角速度（弧度/秒）
+        inline constexpr float hero_octa_spin_speed = 0.55f;
+        //玩家八面体的呼吸缩放幅度（缩放系数在 1±该值之间脉动）
+        inline constexpr float hero_octa_breathe = 0.045f;
+        //玩家八面体棱线浮出表面的比例（避免与三角面共面而深度抖动或被完全遮挡）
+        inline constexpr float hero_octa_edge_lift = 1.006f;
 
         //小怪球体的环数与分段数（两者相乘决定球面面数）
         inline constexpr int mob_sphere_rings = 8;
@@ -303,9 +287,14 @@ namespace Stardust_Barrage::setting
         //包裹条带两端超出球面的比例，形成翘角
         inline constexpr float mob_band_tip_extra = 0.16f;
 
+        //精英核心赤道半径 ÷ 体半径（收窄以显瘦长）
+        inline constexpr float elite_core_radius_scale = 0.85f;
+        //精英核心上下尖端距离 ÷ 赤道半径（大于 1 即为竖直拉长）
+        inline constexpr float elite_core_elongation = 1.40f;
+
         /*
         精英各部件数量（比例系数同样由渲染器按体半径现算，不在此处固定）
-        形体取自用户提供的参考图：菱形核心 + 顶部双角 + 头冠 + 肩甲 + 分段棱锥臂 + 弯钩爪 + 下摆刺
+        形体取自用户提供的参考图：竖直长八面体核心 + 顶部双角 + 头冠 + 肩甲 + 分段棱锥臂 + 弯钩爪 + 下摆刺
         */
         //顶部双角的数量
         inline constexpr int elite_horn_count = 2;

@@ -23,7 +23,7 @@
 <5>wave               按速率投放、跨周期难度递增、波次事件
 <6>quadtree_query     四叉树查询正确性专项（正查必中 + 反查不越界）
 <7>object_pool_reuse  对象池槽位复用专项（ID 复用 + 批量生灭无泄漏）
-<8>geometry_check    实体几何专项（圆角立方体网格规模 / 表面归一化 / 取点一致性 / 变换）
+<8>geometry_check    实体几何专项（竖直八面体网格规模 / 角点位置 / 面退化 / 变换）
 
 另含 soak::run：无头压测，见文件末尾
 */
@@ -417,68 +417,94 @@ namespace
         //实体几何专项
         bool geometry_check(void)
         {
-                constexpr int subdiv = setting::hero_cube_subdiv;
-                constexpr float power = setting::hero_cube_round_power;
-                constexpr int face_count = 6;
+                constexpr float elongation = setting::hero_octa_height_scale;
+                constexpr int face_count = 8;
+                constexpr int corner_count = 6;
 
-                rounded_cube mesh = rounded_cube_build(subdiv, power);
+                octahedron mesh = octahedron_build(elongation);
 
-                //----- 网格规模：每面 subdiv² 格、每格两个三角形、每三角形三个顶点 -----
-                size_t want_tri = static_cast<size_t>(face_count) * subdiv * subdiv * 2;
-                bool size_ok = (mesh.subdiv == subdiv)
-                        && (mesh.vertices.size() == want_tri * 3)
-                        && (mesh.shades.size() == mesh.vertices.size());
+                //----- 网格规模：8 个三角面、每面 3 个顶点、6 个唯一顶点 -----
+                bool size_ok = (mesh.vertices.size() == static_cast<size_t>(face_count) * 3)
+                        && (mesh.shades.size() == mesh.vertices.size())
+                        && (mesh.corners.size() == corner_count);
 
-                //----- 圆角化：每个顶点都落在 L^power 单位球面上，且分量不超出单位半边长 -----
-                bool round_ok = true;
+                //----- 角点位置：赤道 4 点落在单位圆上、上下尖点落在竖直轴上 -----
+                bool corner_ok = (mesh.corners.size() == corner_count);
 
-                for (Vector3 v : mesh.vertices)
+                for (int i = 0; corner_ok && i < 4; i++)
                 {
-                        float norm = powf(powf(fabsf(v.x), power) + powf(fabsf(v.y), power)
-                                + powf(fabsf(v.z), power), 1.0f / power);
+                        const Vector3& c = mesh.corners[i];
+                        float r = sqrtf(c.x * c.x + c.z * c.z);
 
-                        //归一化不成立 → 圆角化算错了；分量越界 → 网格胀出了单位立方体
-                        if (fabsf(norm - 1.0f) > 1e-3f)
-                                round_ok = false;
-
-                        if (fabsf(v.x) > 1.0001f || fabsf(v.y) > 1.0001f
-                                || fabsf(v.z) > 1.0001f)
-                                round_ok = false;
+                        //赤道点半径必须为 1、高度必须为 0
+                        if (fabsf(r - 1.0f) > 1e-3f || fabsf(c.y) > 1e-3f)
+                                corner_ok = false;
                 }
 
-                //----- 两条取点路径必须一致：面内取点接口应给出网格里的同一个顶点 -----
-                //取每面第二格的角，避开面边界上容易出现的取整巧合
-                bool same_ok = true;
-                float su0 = -1.0f + 2.0f * 1 / subdiv;
-                float su1 = -1.0f + 2.0f * 2 / subdiv;
-                float sv0 = su0;
-                float sv1 = su1;
-
-                for (int face = 0; face < face_count; face++)
+                if (corner_ok)
                 {
-                        //该面第 (1,1) 格的顶点起点（每格 6 个顶点）
-                        size_t base = static_cast<size_t>(face) * subdiv * subdiv * 6
-                                + (1 * subdiv + 1) * 6;
+                        const Vector3& top = mesh.corners[4];
+                        const Vector3& bottom = mesh.corners[5];
 
-                        Vector3 want00 = rounded_cube_face_point_get(face, su0, sv0, power);
-                        Vector3 want10 = rounded_cube_face_point_get(face, su1, sv0, power);
+                        //上尖点在 +y、下尖点在 -y，横坐标均为 0
+                        if (fabsf(top.x) > 1e-3f || fabsf(top.z) > 1e-3f
+                                || fabsf(top.y - elongation) > 1e-3f)
+                                corner_ok = false;
 
-                        const Vector3& got00 = mesh.vertices[base];
-                        const Vector3& got10 = mesh.vertices[base + 1];
-
-                        if (fabsf(want00.x - got00.x) > 1e-4f || fabsf(want00.y - got00.y) > 1e-4f
-                                || fabsf(want00.z - got00.z) > 1e-4f)
-                                same_ok = false;
-
-                        if (fabsf(want10.x - got10.x) > 1e-4f || fabsf(want10.y - got10.y) > 1e-4f
-                                || fabsf(want10.z - got10.z) > 1e-4f)
-                                same_ok = false;
+                        if (fabsf(bottom.x) > 1e-3f || fabsf(bottom.z) > 1e-3f
+                                || fabsf(bottom.y + elongation) > 1e-3f)
+                                corner_ok = false;
                 }
 
-                //----- 局部点变换：零自转、单位缩放时应退化为"按半边长缩放后平移" -----
+                //----- 每个三角面的三顶点都取自 6 个角点、互不相同、且法向非零（不退化成线段） -----
+                bool face_ok = (mesh.corners.size() == corner_count);
+
+                for (size_t t = 0; face_ok && t + 2 < mesh.vertices.size(); t += 3)
+                {
+                        for (int v = 0; v < 3; v++)
+                        {
+                                const Vector3& a = mesh.vertices[t + v];
+                                bool found = false;
+
+                                for (int c = 0; c < corner_count; c++)
+                                {
+                                        const Vector3& b = mesh.corners[c];
+                                        if (fabsf(a.x - b.x) < 1e-4f
+                                                && fabsf(a.y - b.y) < 1e-4f
+                                                && fabsf(a.z - b.z) < 1e-4f)
+                                                found = true;
+                                }
+
+                                if (!found)
+                                        face_ok = false;
+                        }
+
+                        const Vector3& a0 = mesh.vertices[t];
+                        const Vector3& a1 = mesh.vertices[t + 1];
+                        const Vector3& a2 = mesh.vertices[t + 2];
+
+                        //同一面内出现重复顶点 → 退化成线段或点
+                        bool dup = (fabsf(a0.x - a1.x) < 1e-4f && fabsf(a0.y - a1.y) < 1e-4f
+                                        && fabsf(a0.z - a1.z) < 1e-4f)
+                                || (fabsf(a0.x - a2.x) < 1e-4f && fabsf(a0.y - a2.y) < 1e-4f
+                                        && fabsf(a0.z - a2.z) < 1e-4f)
+                                || (fabsf(a1.x - a2.x) < 1e-4f && fabsf(a1.y - a2.y) < 1e-4f
+                                        && fabsf(a1.z - a2.z) < 1e-4f);
+                        if (dup)
+                                face_ok = false;
+
+                        //法向为零 → 退化面，绘制期无法定明暗
+                        float nx = (a1.y - a0.y) * (a2.z - a0.z) - (a1.z - a0.z) * (a2.y - a0.y);
+                        float ny = (a1.z - a0.z) * (a2.x - a0.x) - (a1.x - a0.x) * (a2.z - a0.z);
+                        float nz = (a1.x - a0.x) * (a2.y - a0.y) - (a1.y - a0.y) * (a2.x - a0.x);
+                        if (sqrtf(nx * nx + ny * ny + nz * nz) < 1e-4f)
+                                face_ok = false;
+                }
+
+                //----- 局部点变换：零自转、单位缩放时应退化为"按半径缩放后平移" -----
                 Vector3 unit{ 0.25f, -0.5f, 0.75f };
                 Vector3 origin{ 10.0f, 3.0f, -7.0f };
-                Vector3 moved = rounded_cube_point_transform(unit, origin, 2.0f, 0.0f, 1.0f);
+                Vector3 moved = octahedron_point_transform(unit, origin, 2.0f, 0.0f, 1.0f);
                 bool move_ok = (fabsf(moved.x - (origin.x + unit.x * 2.0f)) < 1e-4f)
                         && (fabsf(moved.y - (origin.y + unit.y * 2.0f)) < 1e-4f)
                         && (fabsf(moved.z - (origin.z + unit.z * 2.0f)) < 1e-4f);
@@ -489,11 +515,10 @@ namespace
                 bool circle_ok = (fabsf(circle.x - 5.0f) < 1e-3f) && (fabsf(circle.y) < 1e-3f)
                         && (fabsf(circle.z) < 1e-3f);
 
-                //----- 非法参数兜底：细分或圆角指数不合法时应返回空网格，而不是造出垃圾 -----
-                bool guard_ok = rounded_cube_build(0, power).vertices.empty()
-                        && rounded_cube_build(subdiv, 0.5f).vertices.empty();
+                //----- 非法参数兜底：纵长比小于 1 时应返回空网格，而不是造出垃圾 -----
+                bool guard_ok = octahedron_build(0.5f).vertices.empty();
 
-                return size_ok && round_ok && same_ok && move_ok && circle_ok && guard_ok;
+                return size_ok && corner_ok && face_ok && move_ok && circle_ok && guard_ok;
         }
 }
 

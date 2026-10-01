@@ -37,8 +37,6 @@ namespace
         constexpr Color color_hero{ 232, 238, 246, 255 };
         //玩家棱线与高光（近白：棱上的高光是金属块最典型的光学特征）
         constexpr Color color_hero_core{ 252, 254, 255, 255 };
-        //玩家表面花纹（较棱线略暗，避免整块过曝成一片白）
-        constexpr Color color_hero_pattern{ 198, 208, 226, 255 };
         //玩家瞄准指示
         constexpr Color color_aim{ 150, 164, 190, 255 };
         //小兵本体（宝蓝色球体）
@@ -127,101 +125,18 @@ namespace
         }
 }
 
-//玩家立方体的表面纹样（玩家专属装饰，故不进驻几何体模块）
+//玩家棱线（玩家专属装饰，故不进驻几何体模块）
 namespace
 {
-        //纹样点_取：面内参数 → 圆角表面点 → 沿法向浮出少许 → 变换到世界坐标
-        //浮出的原因：与三角面共面会因深度精度不足而闪烁，也可能被面本身遮住
-        inline Vector3 pattern_point_get(int face, float su, float sv, Vector3 center,
-                float half_size, float spin, float scale)
-        {
-                Vector3 unit = rounded_cube_face_point_get(face, su, sv,
-                        setting::hero_cube_round_power);
-
-                float lift = setting::hero_cube_pattern_lift;
-                unit.x *= lift;
-                unit.y *= lift;
-                unit.z *= lift;
-
-                return rounded_cube_point_transform(unit, center, half_size, spin, scale);
-        }
-
-        //玩家立方体表面纹样：六个面各绘若干档"回字纹"方框与一枚面心菱形
-        //<1>方框沿面的参数空间绘制，故无论圆角把面收成什么形状，纹样都贴着表面
-        //<2>每边切成若干段：圆角化之后面已不是平面，一条长直线会被表面"切"进去，分段可减轻
-        //<3>纹样与本体共用同一组 spin / scale，于是天然同步转动与呼吸，无需另行对齐
-        //<4>最外档紧贴棱边，用近白色充作十二根棱的高光，是"金属实心感"的主要来源；
-        //   内侧各档与面心菱形用略暗的白，与外档拉开层次，避免整块过曝成一片白
-        void draw_cube_pattern(Vector3 center, float half_size, float spin, float scale)
-        {
-                //六个面、四边形四个角
-                constexpr int face_count = 6;
-                constexpr int corner_count = 4;
-
-                //面心菱形半径：取最内档方框的一半，形成由外向内收拢的层次
-                float diamond = setting::hero_cube_pattern_ratio[
-                        setting::hero_cube_pattern_ring - 1] * 0.5f;
-
-                for (int face = 0; face < face_count; face++)
-                {
-                        //---------- 回字纹方框：逐边采样成折线 ----------
-                        for (int ring = 0; ring < setting::hero_cube_pattern_ring; ring++)
-                        {
-                                float r = setting::hero_cube_pattern_ratio[ring];
-
-                                //最外档（ring 为 0）作棱线高光，其余各档作回字纹本体
-                                Color line = (ring == 0) ? color_hero_core : color_hero_pattern;
-
-                                //四角的面内参数，按绕行顺序排列、首尾相接
-                                const float corner_u[corner_count] = { r, -r, -r, r };
-                                const float corner_v[corner_count] = { r, r, -r, -r };
-
-                                for (int edge = 0; edge < corner_count; edge++)
-                                {
-                                        int next = (edge + 1) % corner_count;
-
-                                        for (int seg = 0; seg < setting::hero_cube_pattern_segment;
-                                                seg++)
-                                        {
-                                                float t0 = static_cast<float>(seg)
-                                                        / setting::hero_cube_pattern_segment;
-                                                float t1 = static_cast<float>(seg + 1)
-                                                        / setting::hero_cube_pattern_segment;
-
-                                                float u0 = corner_u[edge]
-                                                        + (corner_u[next] - corner_u[edge]) * t0;
-                                                float v0 = corner_v[edge]
-                                                        + (corner_v[next] - corner_v[edge]) * t0;
-                                                float u1 = corner_u[edge]
-                                                        + (corner_u[next] - corner_u[edge]) * t1;
-                                                float v1 = corner_v[edge]
-                                                        + (corner_v[next] - corner_v[edge]) * t1;
-
-                                                DrawLine3D(pattern_point_get(face, u0, v0, center,
-                                                        half_size, spin, scale),
-                                                        pattern_point_get(face, u1, v1, center,
-                                                                half_size, spin, scale),
-                                                        line);
-                                        }
-                                }
-                        }
-
-                        //---------- 面心菱形：旋转 45 度的四边形，四边各一段 ----------
-                        const float diamond_u[corner_count] = { 0.0f, diamond, 0.0f, -diamond };
-                        const float diamond_v[corner_count] = { diamond, 0.0f, -diamond, 0.0f };
-
-                        for (int edge = 0; edge < corner_count; edge++)
-                        {
-                                int next = (edge + 1) % corner_count;
-
-                                DrawLine3D(pattern_point_get(face, diamond_u[edge],
-                                        diamond_v[edge], center, half_size, spin, scale),
-                                        pattern_point_get(face, diamond_u[next],
-                                                diamond_v[next], center, half_size, spin, scale),
-                                        color_hero_pattern);
-                        }
-                }
-        }
+        /*
+        八面体的十二条棱（索引指向网格的 6 个角点：0..3 为赤道、4 为上尖点、5 为下尖点）
+        赤道四条 + 上下尖点各自到赤道四点的四条
+        */
+        constexpr int hero_octa_edges[12][2] = {
+                { 0, 1 }, { 1, 2 }, { 2, 3 }, { 3, 0 },
+                { 0, 4 }, { 1, 4 }, { 2, 4 }, { 3, 4 },
+                { 0, 5 }, { 1, 5 }, { 2, 5 }, { 3, 5 }
+        };
 }
 
 //敌人几何：小兵走"球体 + 箍带"，精英走"棱晶 + 晶刺 + 爪"，两套语汇刻意不混用
@@ -312,26 +227,28 @@ namespace
                 float R = radius;
                 float H = body_h;
 
-                //核心：中心高度、最宽半径、自最宽处向上下收尖的距离
-                float core_y = H * 0.55f;
-                float core_r = R * 1.05f;
-                float core_tip = H * 0.42f;
+                //核心：最宽半径、自最宽处向上下收尖的距离（竖直长八面体）
+                float core_r = R * setting::elite_core_radius_scale;
+                float core_tip = core_r * setting::elite_core_elongation;
+                //核心中心高度：由收尖距离上推，保证下尖落在贴地之上，不与地形相交
+                float core_y = core_tip + H * 0.08f;
 
                 //前向单位向量：由侧向绕竖直轴旋转 90 度得到
                 float face_x = side_z;
                 float face_z = -side_x;
 
-                //---------- 核心：上下两段六棱锥对拼成菱形多面体 ----------
+                //---------- 核心：上下两段四棱锥对拼成竖直长八面体 ----------
+                //四棱（而非原来的六棱）对应八面体的八个三角面；纵长由 core_tip 大于 core_r 给出
                 DrawCylinderEx(Vector3{ center.x, core_y, center.y },
                         Vector3{ center.x, core_y + core_tip, center.y }, core_r, R * 0.06f,
-                        6, body);
+                        4, body);
                 DrawCylinderEx(Vector3{ center.x, core_y, center.y },
                         Vector3{ center.x, core_y - core_tip, center.y }, core_r, R * 0.06f,
-                        6, body);
+                        4, body);
 
                 /*
                 核心表面的斜向能量条：加性细棱柱，浮在核心表面之外一点点
-                <1>径向取 core_r * 1.02，略大于六棱柱的外接圆，保证不会被核心自身挡掉
+                <1>径向取 core_r * 1.02，略大于核心赤道的外接圆，保证不会被核心自身挡掉
                 <2>两端的方位角不同，于是柱面上呈现一道斜纹，与参考图里核心的红色裂纹同构
                 <3>两条绕竖直轴左右分列，正面看过去是一个张开的"V"字
                 */
@@ -589,12 +506,11 @@ namespace
 
 //构造
 Renderer::Renderer(engine::Event_Broker& broker)
-        : hero_cube(rounded_cube_build(setting::hero_cube_subdiv,
-                setting::hero_cube_round_power)),
+        : hero_octa(octahedron_build(setting::hero_octa_height_scale)),
           effects(broker)
 {
         //特效模块在此完成事件订阅；渲染器本身不认识逻辑层
-        //玩家立方体网格只与细分格数、圆角指数有关，构造时构建一次即可逐帧复用
+        //玩家八面体网格只与纵长比有关，构造时构建一次即可逐帧复用
 }
 
 //推进表现层一帧
@@ -757,55 +673,71 @@ void Renderer::draw_player(const player& hero) const
 
         Vector2 center{ hero.pos.x, hero.pos.y };
         float body_y = setting::hero_render_height;
-        //立方体半边长由碰撞半径派生：看起来多大与实际多大始终成同一比例
-        float half_size = hero.radius * setting::hero_cube_half_size;
+        //八面体赤道半径由碰撞半径派生：看起来多大与实际多大始终成同一比例
+        float radius = hero.radius * setting::hero_octa_radius_scale;
+        //上下尖点高度：赤道半径 × 纵长比
+        float tip_h = radius * setting::hero_octa_height_scale;
         float now = static_cast<float>(GetTime());
 
-        //自转与呼吸：静止的立方体只能看到一个面，转起来才有体积感；呼吸幅度很小，只为不呆板
-        float spin = now * setting::hero_cube_spin_speed;
-        float breathe = 1.0f + sinf(now * 1.5f) * setting::hero_cube_breathe;
+        //自转与呼吸：静止的八面体只能看到固定的几个面，转起来才有体积感；呼吸幅度很小，只为不呆板
+        float spin = now * setting::hero_octa_spin_speed;
+        float breathe = 1.0f + sinf(now * 1.5f) * setting::hero_octa_breathe;
 
-        Vector3 cube_center{ center.x, body_y, center.y };
+        Vector3 body_center{ center.x, body_y, center.y };
 
         /*
-        绘制顺序自下而上：地面光池与光环先落地，再画瞄准线，最后叠立方体本体
-        地面元素贴地铺开，与悬空的立方体在深度上不重叠，不会被本体遮挡
+        绘制顺序自下而上：地面光池与光环先落地，再画瞄准线，最后叠八面体本体
+        地面元素贴地铺开，与悬空的八面体在深度上不重叠，不会被本体遮挡
         */
         BeginBlendMode(BLEND_ADDITIVE);
         draw_ground_pool(hero.pos, hero.radius * 2.8f, fade_glow(color_hero, 0.20f));
         EndBlendMode();
         draw_ground_ring(hero.pos, hero.radius * 2.2f, 0.0f, fade_glow(color_hero, 0.38f));
 
-        //瞄准指示线：自立方体中心沿朝向水平伸出
+        //瞄准指示线：自八面体中心沿朝向水平伸出
         Vector3 aim_to{ center.x + hero.aim.x * 30.0f, body_y,
                 center.y + hero.aim.y * 30.0f };
-        DrawLine3D(cube_center, aim_to, color_aim);
+        DrawLine3D(body_center, aim_to, color_aim);
 
         /*
         此处原先罩着一层加性球壳作外发光，现已移除，原因如下：
-        <1>球壳半径取到 half_size 的 1.50~1.62 倍，而 L^power 圆角立方体的外接半径为 1.442 倍，
-           球壳因此完整包住了本体
+        <1>球壳半径取到本体尺寸的 1.50~1.62 倍，球壳因此完整包住了本体
         <2>球壳先绘制并把深度写满，后绘制的本体在深度测试中被整片剔除，
            表现为"能透过玩家看到后面的草地"
         <3>本项目约定不使用 rlgl 底层调用，无法单独关闭球壳的深度写入，
-           故柔光改由贴地的地面光池与光环承担——两者不与悬空的立方体竞争深度
+           故柔光改由贴地的地面光池与光环承担——两者不与悬空的本体竞争深度
         */
 
-        //本体：高细分圆角立方体，逐三角面绘制
+        //本体：竖直八面体，逐三角面绘制
         //无敌期改用高光色，让"现在打不中"这件事从颜色上就能读出来
         Color shell = (hero.invuln > 0.0f) ? color_hero_core : color_hero;
-        rounded_cube_draw(hero_cube, cube_center, half_size, spin, breathe, shell);
-
-        //表面纹样：两档回字纹方框 + 面心菱形，与本体同步自转与呼吸
-        draw_cube_pattern(cube_center, half_size, spin, breathe);
+        octahedron_draw(hero_octa, body_center, radius, spin, breathe, shell);
 
         /*
-        顶部光标：立方体上方悬浮的一颗小亮核，缓慢升降
-        立方体不透明，亮核若放在其内部会被完全遮住；改悬浮于顶端之上，
+        棱线高光：八面体十二条棱逐条描近白色
+        <1>棱上的高光是金属块最典型的光学特征，这一层顶替原先立方体回字纹所承担的"发光轮廓"职责
+        <2>端点按 hero_octa_edge_lift 径向浮出表面，避免与三角面共面而深度抖动或被面本身遮住
+        <3>棱线与本体共用同一组 spin / scale，天然同步转动与呼吸
+        */
+        float lift = breathe * setting::hero_octa_edge_lift;
+
+        for (int e = 0; e < 12; e++)
+        {
+                const Vector3& u0 = hero_octa.corners[hero_octa_edges[e][0]];
+                const Vector3& u1 = hero_octa.corners[hero_octa_edges[e][1]];
+
+                DrawLine3D(octahedron_point_transform(u0, body_center, radius, spin, lift),
+                        octahedron_point_transform(u1, body_center, radius, spin, lift),
+                        color_hero_core);
+        }
+
+        /*
+        顶部光标：八面体上尖点之上悬浮的一颗小亮核，缓慢升降
+        八面体不透明，亮核若放在其内部会被完全遮住；改悬浮于尖端之上，
         既不与本体争夺深度，又保证玩家位置在混战里一眼可辨
         */
-        float hover = body_y + half_size * (1.35f + 0.10f * sinf(now * 1.9f));
-        DrawSphereEx(Vector3{ center.x, hover, center.y }, half_size * 0.17f, 6, 6,
+        float hover = body_y + tip_h * (1.15f + 0.10f * sinf(now * 1.9f));
+        DrawSphereEx(Vector3{ center.x, hover, center.y }, radius * 0.17f, 6, 6,
                 color_hero_core);
 
         //地面轮廓环：标出玩家的碰撞半径

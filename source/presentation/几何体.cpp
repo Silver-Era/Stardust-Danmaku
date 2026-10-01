@@ -3,19 +3,13 @@
 /*
 几何体实现
 
-<1>圆角立方体：取单位立方体表面上的点 p（其分量绝对值必有一个为 1），
-   做 L^power 范数归一化 q = p / ‖p‖_power，即得"面心留在原处、棱角被圆掉"的形体。
-   power 趋于无穷时退化为纯立方体，power = 2 时退化为球；
-   面心点（如 (1,0,0)）的范数为 1 故不发生位移，角点（如 (1,1,1)）收缩最多，
-   于是细分格数越高，圆角过渡越平滑——这正是"面数提高"在视觉上的回报
+<1>竖直八面体：赤道四个顶点落在单位圆上（同一高度），上下各一个尖点落在竖直轴上，
+   尖点高度取 elongation（>1 即为竖直拉长）。共 8 个三角面（上四 + 下四）、6 个唯一顶点、12 条棱
 <2>三角面绕序：raylib 默认开启背面剔除并以逆时针为正面，
-   故六个面的 (法向 n, 面内轴 u, 面内轴 v) 一律按 u × v = n 选取；
-   此时参数平面上的逆时针回路 (u0,v0)→(u1,v0)→(u1,v1)→(u0,v1)
-   恰好对应从面外侧看去的逆时针绕序，三角形不会被误剔除；
-   自转与缩放都是正行列式的刚体变换，不改变绕序
+   故每个三角面按"从体外看去逆时针"给出顶点；自转与缩放都是正行列式的刚体变换，不改变绕序
 <3>明暗：三维基元不带光照，纯色三角面会糊成一团没有体积感，
    故按各面法向与一个固定的伪光向求点积，换算成逐顶点的明暗系数，
-   绘制时用它缩放基色
+   绘制时用它缩放基色。法向在"含纵长比"的网格上现算，纵长形体的明暗同样正确
 <4>绘制：项目约定世界图层只用 raylib 公开 3D 基元，故逐三角形调用 DrawTriangle3D；
    自转、缩放、平移在绘制期施加，不改动网格数据本身
 <5>本文件的定义整体包在 namespace Stardust_Barrage 内，而不是靠
@@ -28,56 +22,21 @@ namespace Stardust_Barrage
 {
         namespace
         {
-                //立方体的一个面：法向与两个面内轴（满足 u × v = n）
-                struct cube_face
-                {
-                        //面法向
-                        Vector3 normal;
-                        //面内第一轴
-                        Vector3 axis_u;
-                        //面内第二轴
-                        Vector3 axis_v;
-                };
-
-                //六个面。面内轴的选取只影响参数化方向，不影响形体
-                constexpr cube_face cube_faces[6] = {
-                        { { 1.0f, 0.0f, 0.0f }, { 0.0f, 0.0f, -1.0f }, { 0.0f, 1.0f, 0.0f } },
-                        { { -1.0f, 0.0f, 0.0f }, { 0.0f, 0.0f, 1.0f }, { 0.0f, 1.0f, 0.0f } },
-                        { { 0.0f, 1.0f, 0.0f }, { 0.0f, 0.0f, 1.0f }, { 1.0f, 0.0f, 0.0f } },
-                        { { 0.0f, -1.0f, 0.0f }, { 1.0f, 0.0f, 0.0f }, { 0.0f, 0.0f, 1.0f } },
-                        { { 0.0f, 0.0f, 1.0f }, { 1.0f, 0.0f, 0.0f }, { 0.0f, 1.0f, 0.0f } },
-                        { { 0.0f, 0.0f, -1.0f }, { -1.0f, 0.0f, 0.0f }, { 0.0f, 1.0f, 0.0f } }
-                };
-
                 //伪光照方向（单位向量，指向左上前方）
                 constexpr Vector3 face_light{ 0.36f, 0.86f, 0.36f };
 
-                //明暗系数下限：暗面不会全黑，避免立方体丢失轮廓
+                //明暗系数下限：暗面不会全黑，避免丢失轮廓
                 //取值偏低是刻意的：玩家改用银白金属材质后，面与面之间需要有足够亮度差才不像一整块平色
                 constexpr float shade_floor = 0.45f;
                 //明暗系数随受光量增长的幅度（受光面最亮为 floor + range）
                 constexpr float shade_range = 0.55f;
 
-                //面内参数点_取：p = n + u * su + v * sv
-                inline Vector3 face_point_get(const cube_face& face, float su, float sv)
-                {
-                        return Vector3{ face.normal.x + face.axis_u.x * su + face.axis_v.x * sv,
-                                face.normal.y + face.axis_u.y * su + face.axis_v.y * sv,
-                                face.normal.z + face.axis_u.z * su + face.axis_v.z * sv };
-                }
-
-                //圆角化_取：L^power 范数归一化
-                inline Vector3 round_point_get(Vector3 p, float power)
-                {
-                        float norm = powf(powf(fabsf(p.x), power) + powf(fabsf(p.y), power)
-                                + powf(fabsf(p.z), power), 1.0f / power);
-
-                        //范数过小时无法归一化（理论上不会出现，仅作兜底）
-                        if (norm < 1e-6f)
-                                return Vector3{ 0.0f, 0.0f, 0.0f };
-
-                        return Vector3{ p.x / norm, p.y / norm, p.z / norm };
-                }
+                //八面体八个三角面的顶点序号（指向 corners 数组）
+                //上半四个与下半四个按"体外逆时针"给出
+                constexpr int octa_faces[8][3] = {
+                        { 0, 4, 1 }, { 1, 4, 2 }, { 2, 4, 3 }, { 3, 4, 0 },
+                        { 1, 5, 0 }, { 2, 5, 1 }, { 3, 5, 2 }, { 0, 5, 3 }
+                };
 
                 //顶点变换_取：绕竖直轴自转 → 按 k 缩放 → 平移到目标中心
                 inline Vector3 vertex_spin_get(Vector3 v, Vector3 center, float k,
@@ -101,75 +60,78 @@ namespace Stardust_Barrage
                                 static_cast<unsigned char>(base.g * shade),
                                 static_cast<unsigned char>(base.b * shade), base.a };
                 }
+
+                //面法向_取：由三角面三顶点求单位法向（绕序为体外逆时针，法向即朝外）
+                inline Vector3 face_normal_get(Vector3 a, Vector3 b, Vector3 c)
+                {
+                        float ux = b.x - a.x;
+                        float uy = b.y - a.y;
+                        float uz = b.z - a.z;
+                        float wx = c.x - a.x;
+                        float wy = c.y - a.y;
+                        float wz = c.z - a.z;
+
+                        float nx = uy * wz - uz * wy;
+                        float ny = uz * wx - ux * wz;
+                        float nz = ux * wy - uy * wx;
+                        float norm = sqrtf(nx * nx + ny * ny + nz * nz);
+
+                        //退化面（法向为零）无法定明暗，退化为上限值而非崩溃
+                        if (norm < 1e-6f)
+                                return Vector3{ 0.0f, 1.0f, 0.0f };
+
+                        return Vector3{ nx / norm, ny / norm, nz / norm };
+                }
         }
 
-        //圆角立方体网格_构建
-        rounded_cube rounded_cube_build(int subdiv, float power)
+        //竖直八面体网格_构建
+        octahedron octahedron_build(float elongation)
         {
-                rounded_cube mesh;
+                octahedron mesh;
 
-                //细分格数不足或圆角指数非法时不生成，交由调用方判空
-                if (subdiv < 1 || power < 1.0f)
+                //纵长比非法时不生成，交由调用方判空
+                if (elongation < 1.0f)
                         return mesh;
 
-                mesh.subdiv = subdiv;
+                //六个唯一顶点：赤道四点（逆时针）+ 上尖点 + 下尖点
+                mesh.corners = {
+                        Vector3{ 1.0f, 0.0f, 0.0f },
+                        Vector3{ 0.0f, 0.0f, 1.0f },
+                        Vector3{ -1.0f, 0.0f, 0.0f },
+                        Vector3{ 0.0f, 0.0f, -1.0f },
+                        Vector3{ 0.0f, elongation, 0.0f },
+                        Vector3{ 0.0f, -elongation, 0.0f }
+                };
 
-                //每面 subdiv² 个格、每格两个三角形、每三角形三个顶点
-                size_t tri_per_face = static_cast<size_t>(subdiv) * subdiv * 2;
-                mesh.vertices.reserve(tri_per_face * 3 * 6);
-                mesh.shades.reserve(tri_per_face * 3 * 6);
+                //八个三角面展开为顶点表；同一面三顶点共用一个明暗系数
+                mesh.vertices.reserve(24);
+                mesh.shades.reserve(24);
 
-                for (int face_index = 0; face_index < 6; face_index++)
+                for (int face = 0; face < 8; face++)
                 {
-                        const cube_face& face = cube_faces[face_index];
+                        Vector3 a = mesh.corners[octa_faces[face][0]];
+                        Vector3 b = mesh.corners[octa_faces[face][1]];
+                        Vector3 c = mesh.corners[octa_faces[face][2]];
 
                         //该面的明暗系数：法向与伪光向的点积越大越亮
-                        float lit = face.normal.x * face_light.x + face.normal.y * face_light.y
-                                + face.normal.z * face_light.z;
+                        Vector3 normal = face_normal_get(a, b, c);
+                        float lit = normal.x * face_light.x + normal.y * face_light.y
+                                + normal.z * face_light.z;
                         float shade = shade_floor + (lit > 0.0f ? shade_range * lit : 0.0f);
 
-                        for (int i = 0; i < subdiv; i++)
-                        {
-                                for (int j = 0; j < subdiv; j++)
-                                {
-                                        //格子在 [-1, 1] 参数空间中的四个角
-                                        float su0 = -1.0f + 2.0f * i / subdiv;
-                                        float su1 = -1.0f + 2.0f * (i + 1) / subdiv;
-                                        float sv0 = -1.0f + 2.0f * j / subdiv;
-                                        float sv1 = -1.0f + 2.0f * (j + 1) / subdiv;
-
-                                        Vector3 p00 = round_point_get(
-                                                face_point_get(face, su0, sv0), power);
-                                        Vector3 p10 = round_point_get(
-                                                face_point_get(face, su1, sv0), power);
-                                        Vector3 p01 = round_point_get(
-                                                face_point_get(face, su0, sv1), power);
-                                        Vector3 p11 = round_point_get(
-                                                face_point_get(face, su1, sv1), power);
-
-                                        //逆时针绕序的两个三角形
-                                        mesh.vertices.push_back(p00);
-                                        mesh.vertices.push_back(p10);
-                                        mesh.vertices.push_back(p11);
-                                        mesh.shades.push_back(shade);
-                                        mesh.shades.push_back(shade);
-                                        mesh.shades.push_back(shade);
-
-                                        mesh.vertices.push_back(p00);
-                                        mesh.vertices.push_back(p11);
-                                        mesh.vertices.push_back(p01);
-                                        mesh.shades.push_back(shade);
-                                        mesh.shades.push_back(shade);
-                                        mesh.shades.push_back(shade);
-                                }
-                        }
+                        mesh.vertices.push_back(a);
+                        mesh.vertices.push_back(b);
+                        mesh.vertices.push_back(c);
+                        mesh.shades.push_back(shade);
+                        mesh.shades.push_back(shade);
+                        mesh.shades.push_back(shade);
                 }
 
                 return mesh;
         }
 
-        //圆角立方体_绘制
-        void rounded_cube_draw(const rounded_cube& mesh, Vector3 center, float half_size,
+        //竖直八面体_绘制
+        void octahedron_draw(const octahedron& mesh, Vector3 center, float radius,
                 float spin, float scale, Color color)
         {
                 //空网格或非法缩放不绘制
@@ -178,7 +140,7 @@ namespace Stardust_Barrage
 
                 float cos_spin = cosf(spin);
                 float sin_spin = sinf(spin);
-                float k = half_size * scale;
+                float k = radius * scale;
 
                 //逐三角形绘制：自转与缩放在此施加，网格数据本身保持不变
                 for (size_t i = 0; i + 2 < mesh.vertices.size(); i += 3)
@@ -195,23 +157,11 @@ namespace Stardust_Barrage
                 }
         }
 
-        //圆角立方体面内点_取
-        Vector3 rounded_cube_face_point_get(int face_index, float su, float sv, float power)
-        {
-                //越界的面编号夹回合法范围：调用方笔误不应扩散成越界读
-                if (face_index < 0)
-                        face_index = 0;
-                else if (face_index > 5)
-                        face_index = 5;
-
-                return round_point_get(face_point_get(cube_faces[face_index], su, sv), power);
-        }
-
-        //圆角立方体局部点_变换
-        Vector3 rounded_cube_point_transform(Vector3 unit_point, Vector3 center, float half_size,
+        //竖直八面体局部点_变换
+        Vector3 octahedron_point_transform(Vector3 unit_point, Vector3 center, float radius,
                 float spin, float scale)
         {
-                return vertex_spin_get(unit_point, center, half_size * scale, cosf(spin),
+                return vertex_spin_get(unit_point, center, radius * scale, cosf(spin),
                         sinf(spin));
         }
 

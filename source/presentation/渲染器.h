@@ -84,9 +84,9 @@ namespace Stardust_Barrage
                 //绘制滚动提示
                 void draw_notices(const frame_view& view) const;
 
-                //玩家立方体网格（细分格数与圆角指数取自常量表"十三、实体几何呈现"）
-                //网格只与这两个参数有关，构造时构建一次，之后逐帧复用
-                rounded_cube hero_cube;
+                //玩家竖直八面体网格（纵长比取自常量表"十三、实体几何呈现"）
+                //网格只与纵长比有关，构造时构建一次，之后逐帧复用
+                octahedron hero_octa;
 
                 //地表图层（草地 / 河道 / 草丛与花朵 / 河岸碎石）
                 Terrain terrain;
