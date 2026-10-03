@@ -13,11 +13,12 @@
 而设置界面要求"改动下一帧即生效"，故必须把"可调项"从常量表搬到本模块的运行时存储。
 常量表于是只保留"不随设置变化"的固定值（设计分辨率、地图尺寸、四叉树参数、字体基准字号等）。
 
-分组与项数（共四组 16 项）：
+分组与项数（共五组 24 项）：
 难度：刷怪速率 / 难度增长 / 精英概率 / 敌人上限
-战斗：玩家速度 / 玩家生命 / 射击间隔 / 单发伤害
-渲染：屏幕震动 / 投射物拖尾 / 命中粒子 / 帧率显示 / 地形细节
-窗口：全屏 / 分辨率 / 视野缩放
+战斗：玩家速度 / 玩家生命 / 射击间隔 / 单发伤害 / 瞄准模式
+渲染：屏幕震动 / 投射物拖尾 / 命中粒子 / 帧率显示 / 地形细节 / 伤害数字 / 小地图 / 建模精度
+窗口：全屏 / 分辨率 / 视野缩放 / 帧率上限
+成长：经验获取 / 升级经验系数 / 拾取半径 / 首领间隔
 
 实时生效的实现口径：
 本模块只管"存值"，不主动推送；各系统每帧现取 config::get() 的字段，
@@ -59,6 +60,13 @@ namespace Stardust_Barrage::config
                 float weapon_cooldown = 0.12f;
                 //单发伤害
                 int weapon_damage = 12;
+                /*
+                瞄准模式（决定出膛朝向与开火条件的来源）
+                <1>0 = 自动索敌：朝向取射程内最近的敌人，无目标不开火（本作原行为）
+                <2>1 = 鼠标校准：朝向取"玩家 → 鼠标世界点"，但仍需射程内有敌人才开火
+                <3>2 = 鼠标自由：朝向取鼠标世界点，且不需要索敌即可按冷却开火
+                */
+                int aim_mode = 0;
         };
 
         //渲染组设置
@@ -78,6 +86,14 @@ namespace Stardust_Barrage::config
                 bool damage_number = true;
                 //帧率上限（每帧现取，直接交给 SetTargetFPS）
                 int fps_limit = 60;
+                //小地图开关（HUD 右下角的地图轮廓与敌我标记）
+                bool minimap = true;
+                /*
+                建模精度档位（0 低 / 1 中 / 2 高）
+                档位越高的球面分段、条带段数与核心棱线越多，观感越细，图元开销也越大；
+                实际取值表见常量表"十六、扩展玩法"的 *_by_detail 数组
+                */
+                int model_detail = 2;
         };
 
         //窗口组设置
@@ -143,6 +159,9 @@ namespace Stardust_Barrage::config
         inline constexpr float weapon_cooldown_max = 0.40f;
         inline constexpr int weapon_damage_min = 2;
         inline constexpr int weapon_damage_max = 80;
+        //瞄准模式（0 自动索敌 / 1 鼠标校准 / 2 鼠标自由）
+        inline constexpr int aim_mode_min = 0;
+        inline constexpr int aim_mode_max = 2;
 
         //窗口组
         inline constexpr float view_zoom_min = 0.60f;
@@ -150,6 +169,9 @@ namespace Stardust_Barrage::config
         //帧率上限（30 的倍数更贴合显示器刷新率，但只做范围约束、不强制对齐）
         inline constexpr int fps_limit_min = 30;
         inline constexpr int fps_limit_max = 240;
+        //建模精度档位（0 低 / 1 中 / 2 高；上界由常量表 model_detail_levels 给出）
+        inline constexpr int model_detail_min = 0;
+        inline constexpr int model_detail_max = setting::model_detail_levels - 1;
 
         //成长组
         inline constexpr float xp_gain_mul_min = 0.5f;

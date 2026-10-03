@@ -6,6 +6,7 @@
 #include "实体.h"
 #include "事件总线.h"
 #include "配置装载.h"
+#include "生涯记录.h"
 #include "战斗系统.h"
 #include "武器.h"
 #include "波次系统.h"
@@ -101,6 +102,10 @@ int main(int argc, char** argv)
         //先于建窗与视口初始化：窗口类设置（全屏 / 分辨率）要在首帧就被采纳
         config::load(broker);
 
+        //---------- 生涯记录装载 ----------
+        //与设置同目录的独立文件，只读一次；刷新纪录时由结算处即时落盘
+        career::load();
+
         //---------- 窗口 ----------
         //可缩放 + 垂直同步 + 4 倍多重采样：窗口大小自适应与圆/线基元的抗锯齿
         SetConfigFlags(FLAG_WINDOW_RESIZABLE | FLAG_VSYNC_HINT | FLAG_MSAA_4X_HINT);
@@ -174,6 +179,8 @@ int main(int argc, char** argv)
                 view.level = store.hero().prog.level;
                 view.xp = store.hero().prog.xp;
                 view.xp_need = store.hero().prog.xp_need;
+                view.combo = score_board.combo();
+                view.combo_best = score_board.combo_best();
 
                 //当前首领（无则保持 nullptr，顶部血条据此决定是否显示）
                 for (enemy& foe : store.enemies())
@@ -186,6 +193,34 @@ int main(int argc, char** argv)
                 }
 
                 return view;
+        };
+
+        //结算数据快照：玩家阵亡时组装一次，结算画面的每一帧都读这一份（数值不再随局面变化）
+        result_summary last_result{};
+
+        //组装结算数据：顺带提交生涯记录并取回"是否刷新纪录"与最新最高分
+        auto finish_run = [&](void)
+        {
+                result_summary result;
+                result.score = score_board.score();
+                result.wave = wave.wave();
+                result.kills = stats.kill_count();
+                result.level = store.hero().prog.level;
+                result.boss_kills = score_board.boss_killed();
+                result.best_combo = score_board.combo_best();
+                result.elapsed = wave.elapsed_time();
+
+                //每秒伤害：时长过短（开局即亡）时不给除零，直接记 0
+                result.dps = (result.elapsed > 0.01f)
+                        ? static_cast<float>(stats.damage_dealt()) / result.elapsed
+                        : 0.0f;
+
+                //提交生涯记录：有刷新才落盘
+                result.new_record = career::submit(result.score, result.wave, result.level,
+                        result.best_combo);
+                result.best_score = career::get().best_score;
+
+                last_result = result;
         };
 
         while (!quit_requested && !WindowShouldClose())
@@ -243,20 +278,36 @@ int main(int argc, char** argv)
                 }
                 else
                 {
-                        //游玩中：ESC 呼出设置浮层（本帧不再推进），否则走正常帧序
-                        if (IsKeyPressed(KEY_ESCAPE))
+                        /*
+                        游玩中：
+                        <1>暂停时只有 ESC（返回主菜单）与 P（继续）两件事
+                        <2>未暂停时 ESC 呼出设置浮层、P 进入暂停（两者本帧都不再推进帧序）
+                        */
+                        if (screen.paused())
+                        {
+                                if (IsKeyPressed(KEY_ESCAPE))
+                                        screen.to_menu();
+                                else if (IsKeyPressed(KEY_P))
+                                        screen.set_paused(false);
+                        }
+                        else if (IsKeyPressed(KEY_ESCAPE))
                                 settings_panel.open();
+                        else if (IsKeyPressed(KEY_P))
+                                screen.set_paused(true);
                         else
                         {
                                 //----- 游玩帧：帧序全部在 帧推进.cpp -----
                                 float dt = GetFrameTime();
 
                                 advance_play_frame(world, store, weapon, wave, boss, combat, prog,
-                                        hud, read_move_input(), dt);
+                                        score_board, hud, read_move_input(), dt);
 
-                                //死亡判定
+                                //死亡判定：转入结算并组装一次结算数据（顺带提交生涯记录）
                                 if (!store.hero().alive)
+                                {
                                         screen.to_over();
+                                        finish_run();
+                                }
 
                                 //性能观测：每秒打印实体数与窄相判定量
                                 obs_timer += dt;
@@ -276,25 +327,27 @@ int main(int argc, char** argv)
 
                 //表现层推进：粒子 / 冲击环 / 震动 / 红闪衰减
                 //游玩与结算都推进——否则阵亡瞬间的红闪会随冻结画面永久定格；
-                //主菜单与设置浮层下不推进，保持画面真正的静止
+                //主菜单、设置浮层与暂停态下不推进，保持画面真正的静止
                 if (screen.state() != game_state::menu && !settings_panel.visible()
-                        && !upgrade_visible)
+                        && !upgrade_visible && !screen.paused())
                         renderer.advance(GetFrameTime());
 
                 //---------- 绘制 ----------
                 BeginDrawing();
 
                 if (screen.state() == game_state::menu)
-                        screen.draw_menu();
+                        screen.draw_menu(career::get().best_score, career::get().best_wave);
                 else
                 {
                         renderer.draw_play(make_view());
 
-                        //结算遮罩叠加在冻结的游玩画面之上
+                        //结算遮罩叠加在冻结的游玩画面之上（读阵亡时组装的快照）
                         if (screen.state() == game_state::over)
-                                screen.draw_over(score_board.score(), wave.wave(),
-                                        stats.kill_count(), store.hero().prog.level,
-                                        score_board.boss_killed());
+                                screen.draw_over(last_result);
+
+                        //暂停浮层叠加在最上层（暂停期间下层画面保持冻结不变）
+                        if (screen.state() == game_state::playing && screen.paused())
+                                screen.draw_pause();
                 }
 
                 //设置浮层叠加在最上层（浮层打开时下层画面保持冻结不变）
@@ -335,6 +388,9 @@ int main(int argc, char** argv)
 
         //退出前强制落盘：延迟写回可能尚未到点，最后一刻的改动不能丢
         config::flush();
+
+        //生涯记录的写入是"提交即落盘"，此处调用只作形状一致与将来改为延迟写回的入口
+        career::flush();
 
         //字体纹理须在关窗之前释放（关窗后 OpenGL 上下文已销毁）
         ui_font::unload();

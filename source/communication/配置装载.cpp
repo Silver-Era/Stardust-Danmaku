@@ -103,6 +103,8 @@ namespace Stardust_Barrage::config
                                         out.combat.weapon_cooldown);
                                 out.combat.weapon_damage = group.value("weapon_damage",
                                         out.combat.weapon_damage);
+                                out.combat.aim_mode = group.value("aim_mode",
+                                        out.combat.aim_mode);
                         }
 
                         //渲染组
@@ -122,6 +124,9 @@ namespace Stardust_Barrage::config
                                         out.render.damage_number);
                                 out.render.fps_limit = group.value("fps_limit",
                                         out.render.fps_limit);
+                                out.render.minimap = group.value("minimap", out.render.minimap);
+                                out.render.model_detail = group.value("model_detail",
+                                        out.render.model_detail);
                         }
 
                         //窗口组
@@ -168,7 +173,8 @@ namespace Stardust_Barrage::config
                                 { "player_speed", value.combat.player_speed },
                                 { "player_hp", value.combat.player_hp },
                                 { "weapon_cooldown", value.combat.weapon_cooldown },
-                                { "weapon_damage", value.combat.weapon_damage }
+                                { "weapon_damage", value.combat.weapon_damage },
+                                { "aim_mode", value.combat.aim_mode }
                         };
 
                         out["render"] = {
@@ -178,7 +184,9 @@ namespace Stardust_Barrage::config
                                 { "show_fps", value.render.show_fps },
                                 { "terrain_detail", value.render.terrain_detail },
                                 { "damage_number", value.render.damage_number },
-                                { "fps_limit", value.render.fps_limit }
+                                { "fps_limit", value.render.fps_limit },
+                                { "minimap", value.render.minimap },
+                                { "model_detail", value.render.model_detail }
                         };
 
                         out["window"] = {

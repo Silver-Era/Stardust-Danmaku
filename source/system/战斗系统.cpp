@@ -26,6 +26,10 @@ namespace
                         return "boss";
                 case enemy_kind::elite:
                         return "elite";
+                case enemy_kind::ranged:
+                        return "ranged";
+                case enemy_kind::bomber:
+                        return "bomber";
                 default:
                         return "normal";
                 }
@@ -40,9 +44,30 @@ namespace
                         return setting::boss_score;
                 case enemy_kind::elite:
                         return setting::elite_score;
+                case enemy_kind::ranged:
+                        return setting::ranged_score;
+                case enemy_kind::bomber:
+                        return setting::bomber_score;
                 default:
                         return setting::normal_score;
                 }
+        }
+
+        //受击伤害_取：护盾词缀按比例削减伤害，其余情况原值返回（下限保底为 1）
+        int damage_taken_get(const enemy& target, int raw)
+        {
+                int value = raw;
+
+                //护盾词缀：按常量表比例削减（"很硬但打得动"）
+                if (target.kind == enemy_kind::elite && target.affix == elite_affix::shield)
+                        value = static_cast<int>(static_cast<float>(value)
+                                * setting::affix_shield_damage_scale);
+
+                //保底 1 点：否则高减伤会把"命中"变成"完全无效"，手感与数值都失真
+                if (value < 1)
+                        value = 1;
+
+                return value;
         }
 
         //本发是否已命中过该敌人（穿透弹据此避免对同一敌人重复结算）
@@ -146,15 +171,16 @@ void Combat_System::bullet_to_enemy(World& world, Entity_Store& store)
                                 if (diff.length_sq() > reach * reach)
                                         continue;
 
-                                //结算伤害与受击闪白
-                                target->hp -= shot.damage;
+                                //结算伤害与受击闪白（护盾词缀在此削减实际伤害）
+                                int taken = damage_taken_get(*target, shot.damage);
+                                target->hp -= taken;
                                 target->flash = 0.12f;
 
                                 //记录命中（穿透弹据此跳过同一敌人）
                                 projectile_record_hit(shot, id);
 
-                                //发布命中事件（携带命中点与是否暴击，表现层据此生成火花与伤害数字）
-                                publish_hit(id, target->kind, shot.damage, target->pos, shot.crit);
+                                //发布命中事件（携带命中点与实际伤害，表现层据此生成火花与伤害数字）
+                                publish_hit(id, target->kind, taken, target->pos, shot.crit);
 
                                 //生命归零：先取撤离所需数据，再回收敌人，最后发布击杀事件并生成掉落
                                 if (target->hp <= 0)
@@ -199,6 +225,9 @@ void Combat_System::harm_to_player(Entity_Store& store)
         int incoming = 0;
 
         //---------- 敌人接触伤害 ----------
+        //自爆兵不以接触伤害计，而是"接触即爆"：先收集编号，遍历结束后统一引爆
+        vector<uint64_t> bombers;
+
         for (enemy& foe : store.enemies())
         {
                 if (!foe.valid())
@@ -211,7 +240,30 @@ void Combat_System::harm_to_player(Entity_Store& store)
                 if (diff.length_sq() > reach * reach)
                         continue;
 
-                incoming += foe.contact_damage;
+                //自爆兵：记入爆裂名单（伤害在引爆时按爆裂值结算，接触伤害恒为 0）
+                if (foe.kind == enemy_kind::bomber)
+                        bombers.push_back(foe.ID());
+                else
+                        incoming += foe.contact_damage;
+        }
+
+        /*
+        自爆兵引爆：伤害入账，随后自毁并走与"被弹丸打死"完全相同的死亡流程
+        <1>先收集再卸载：遍历中卸载会使容器引用失效（见 实体.h 的稳定性说明）
+        <2>自毁同样计分、同样掉落，故玩家没有"必须用枪打死它才划算"的额外动机
+        */
+        for (uint64_t id : bombers)
+        {
+                enemy* unit = store.enemy_at(id);
+                if (unit == nullptr)
+                        continue;
+
+                incoming += setting::bomber_blast_damage;
+
+                vec2 boom_pos = unit->pos;
+                store.unload_enemy(id);
+                publish_death(id, enemy_kind::bomber, setting::bomber_score, boom_pos);
+                spawn_drops(store, enemy_kind::bomber, boom_pos);
         }
 
         //---------- 敌弹伤害（命中即消耗） ----------

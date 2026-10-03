@@ -30,6 +30,10 @@
 <10>progression     升级判定、候选生成与去重、连升累加语义
 <11>upgrade_apply   升级卡落地为局内修饰，且不污染设置中的基础值
 <12>boss_phase      首领按血量推进阶段、阶段事件发布、boss 击杀与掉落
+<13>enemy_kind_ext 射手瞄准投射（方向朝玩家）+ 自爆兵接触爆裂（掉血 / 离场 / 掉落）
+<14>elite_affix   精英三词缀：迅捷改速度、狂暴改接触伤害与弹幕发数、护盾减伤（保底 1 点）
+<15>combo         连击累加与最高连击、得分加成、窗口超时清零、清零后重新起算
+<16>aim_mode      瞄准模式：自动索敌的开关火条件、鼠标自由模式无目标也开火、朝向恒为单位向量
 
 另含 soak::run：无头压测，见文件末尾
 */
@@ -733,6 +737,237 @@ namespace
 
                 return spawn_ok && phase1_ok && phase2_ok && barrage_ok && kill_ok && scheduled;
         }
+
+        //扩展敌人检查：射手瞄准投射 + 自爆兵接触爆裂
+        bool enemy_kind_ext_check(void)
+        {
+                engine::Event_Broker broker;
+                Combat_System combat(broker);
+
+                //---------- 射手：冷却就绪时朝玩家打出一发瞄准弹 ----------
+                Entity_Store store;
+                uint64_t ranged_id = store.spawn_enemy({ 300.0f, 0.0f }, { 0.0f, 0.0f },
+                        enemy_kind::ranged);
+                enemy* shooter = store.enemy_at(ranged_id);
+                if (shooter == nullptr)
+                        return false;
+
+                //压到冷却临界，推进一帧即打一发
+                shooter->fire_timer = 0.0f;
+                store.advance(1.0f / 60.0f);
+
+                bool shot_ok = (store.projectile_alive() == 1);
+
+                //弹道须指向玩家：玩家在原点、射手在 +X，故速度的 x 分量应为负
+                bool aim_ok = false;
+                for (projectile& p : store.projectiles())
+                {
+                        if (!p.valid())
+                                continue;
+                        aim_ok = (p.vel.x < 0.0f) && (p.owner == bullet_owner::enemy);
+                }
+
+                //---------- 自爆兵：贴到玩家身上即爆 ----------
+                Entity_Store blast_store;
+                uint64_t bomber_id = blast_store.spawn_enemy({ 0.0f, 0.0f }, { 0.0f, 0.0f },
+                        enemy_kind::bomber);
+                if (blast_store.enemy_at(bomber_id) == nullptr)
+                        return false;
+
+                int hp_before = blast_store.hero().hp;
+
+                World world;
+                world.frame_begin();
+                world.insert_enemy(static_cast<uint32_t>(bomber_id), blast_store.hero().pos);
+
+                combat.resolve(world, blast_store);
+
+                //爆裂后：自爆兵离场、玩家恰好掉一次爆裂伤害、并按正常流程掉落
+                bool boom_ok = (blast_store.enemy_alive() == 0)
+                        && (blast_store.hero().hp == hp_before - setting::bomber_blast_damage)
+                        && (blast_store.drop_alive() == setting::normal_drop_count);
+
+                return shot_ok && aim_ok && boom_ok;
+        }
+
+        //精英词缀检查：迅捷改速度、狂暴改伤害与弹幕发数、护盾减伤
+        bool elite_affix_check(void)
+        {
+                engine::Event_Broker broker;
+                Combat_System combat(broker);
+
+                //---------- 迅捷：速度按倍率提升 ----------
+                //速度标量取自入场速度向量的长度，故此处必须给一个非零速度（与波次投放一致）
+                Entity_Store swift_store;
+                uint64_t swift_id = swift_store.spawn_enemy({ 400.0f, 0.0f },
+                        { setting::elite_speed, 0.0f }, enemy_kind::elite, elite_affix::swift);
+                enemy* swift = swift_store.enemy_at(swift_id);
+                if (swift == nullptr)
+                        return false;
+
+                float expect_speed = setting::elite_speed * setting::affix_swift_speed_mul;
+                bool swift_ok = fabsf(swift->speed - expect_speed) < 1e-3f;
+
+                //---------- 狂暴：接触伤害提升 + 每轮弹幕多发 ----------
+                Entity_Store rage_store;
+                uint64_t rage_id = rage_store.spawn_enemy({ 300.0f, 0.0f }, { 0.0f, 0.0f },
+                        enemy_kind::elite, elite_affix::rage);
+                enemy* rage = rage_store.enemy_at(rage_id);
+                if (rage == nullptr)
+                        return false;
+
+                int expect_contact = static_cast<int>(
+                        static_cast<float>(setting::elite_contact_damage)
+                        * setting::affix_rage_damage_mul);
+                bool rage_damage_ok = (rage->contact_damage == expect_contact);
+
+                rage->fire_timer = 0.0f;
+                rage_store.advance(1.0f / 60.0f);
+                bool rage_barrage_ok = (rage_store.projectile_alive()
+                        == setting::elite_fire_count + setting::affix_rage_extra_bullet);
+
+                //---------- 护盾：受到的伤害按比例削减（保底 1 点）----------
+                Entity_Store shield_store;
+                uint64_t shield_id = shield_store.spawn_enemy({ 200.0f, 0.0f }, { 0.0f, 0.0f },
+                        enemy_kind::elite, elite_affix::shield);
+                enemy* shield = shield_store.enemy_at(shield_id);
+                if (shield == nullptr)
+                        return false;
+
+                World world;
+                world.frame_begin();
+
+                //一发 10 点伤害的玩家弹直击（用零速弹丸保证当帧必中）
+                uint64_t shot_id = shield_store.spawn_projectile({ 200.0f, 0.0f }, { 0.0f, 0.0f },
+                        4.0f, 10, 1.0f, bullet_owner::player);
+                projectile* shot = shield_store.projectile_at(shot_id);
+                if (shot == nullptr)
+                        return false;
+
+                world.insert_enemy(static_cast<uint32_t>(shield_id), shield->pos);
+                world.insert_projectile(static_cast<uint32_t>(shot_id), shot->pos);
+
+                int hp_before = shield->hp;
+                combat.resolve(world, shield_store);
+
+                int expect_taken = static_cast<int>(
+                        10.0f * setting::affix_shield_damage_scale);
+                if (expect_taken < 1)
+                        expect_taken = 1;
+
+                enemy* after = shield_store.enemy_at(shield_id);
+                bool shield_ok = (after != nullptr) && (after->hp == hp_before - expect_taken);
+
+                return swift_ok && rage_damage_ok && rage_barrage_ok && shield_ok;
+        }
+
+        //连击检查：连击累加、得分加成、窗口超时清零、清零后重新起算
+        bool combo_check(void)
+        {
+                engine::Event_Broker broker;
+                Score_Board board(broker);
+
+                //发送方节点：模块名与其余检查不同，避免与订阅者名字冲突
+                Event_Node sender(broker, "Selftest_Combo_Sender", vector<engine::Event>{},
+                        nullptr);
+
+                int base = setting::normal_score;
+
+                //连发三次击杀
+                for (int i = 0; i < 3; i++)
+                {
+                        shared_ptr<engine::Event> evt = sender.build_event(event_category_combat,
+                                event_tag_death);
+                        if (evt == nullptr)
+                                return false;
+
+                        evt->config["target_kind"] = "normal";
+                        evt->config["score"] = base;
+
+                        if (!sender.send(evt))
+                                return false;
+                }
+
+                bool combo_ok = (board.combo() == 3) && (board.combo_best() == 3);
+
+                //第 2、3 杀带连击加成，总分必须严格高于"三次基础分之和"
+                bool bonus_ok = (board.score() > base * 3);
+
+                //窗口到期：当前连击清零，但最高连击保留
+                board.tick(setting::combo_window + 0.1f);
+                bool decay_ok = (board.combo() == 0) && (board.combo_best() == 3);
+
+                //清零后再击杀应重新从 1 起算
+                shared_ptr<engine::Event> again = sender.build_event(event_category_combat,
+                        event_tag_death);
+                if (again == nullptr)
+                        return false;
+                again->config["target_kind"] = "normal";
+                again->config["score"] = base;
+                sender.send(again);
+
+                bool restart_ok = (board.combo() == 1);
+
+                return combo_ok && bonus_ok && decay_ok && restart_ok;
+        }
+
+        //瞄准模式检查：自动索敌的开关火条件 + 鼠标自由模式的开火条件
+        bool aim_mode_check(void)
+        {
+                //先备份设置：本检查会临时改写 aim_mode，退出前必须还原
+                config::settings backup = config::get();
+
+                bool hold_ok = false;
+                bool auto_ok = false;
+                bool mouse_ok = false;
+                bool unit_ok = false;
+
+                //---------- 自动索敌（aim_mode = 0）----------
+                {
+                        engine::Event_Broker broker;
+                        Entity_Store store;
+                        Weapon_System weapon(broker);
+
+                        config::settings draft = backup;
+                        draft.combat.aim_mode = 0;
+                        config::replace(draft);
+
+                        //无敌人：不开火
+                        store.hero().fire_timer = 0.0f;
+                        weapon.update(store);
+                        hold_ok = (weapon.shot_fired() == 0) && (store.projectile_alive() == 0);
+
+                        //右侧 300 处放一只敌人：开火且朝向指向它
+                        store.spawn_enemy({ 300.0f, 0.0f }, { 0.0f, 0.0f }, enemy_kind::normal);
+                        store.hero().fire_timer = 0.0f;
+                        weapon.update(store);
+                        auto_ok = (weapon.shot_fired() == 1) && (store.hero().aim.x > 0.9f);
+                }
+
+                //---------- 鼠标自由（aim_mode = 2，无敌人也开火）----------
+                {
+                        engine::Event_Broker broker;
+                        Entity_Store store;
+                        Weapon_System weapon(broker);
+
+                        config::settings draft = backup;
+                        draft.combat.aim_mode = 2;
+                        config::replace(draft);
+
+                        store.hero().fire_timer = 0.0f;
+                        weapon.update(store);
+                        mouse_ok = (weapon.shot_fired() == 1) && (store.projectile_alive() == 1);
+
+                        //朝向必须是单位向量：鼠标反解失败时也应退回合法方向，不得是零向量
+                        float len = store.hero().aim.length();
+                        unit_ok = (len > 0.9f) && (len < 1.1f);
+                }
+
+                //还原设置（无论成败都要还原，避免污染其余检查与压测）
+                config::replace(backup);
+
+                return hold_ok && auto_ok && mouse_ok && unit_ok;
+        }
 }
 
 //运行全部检查
@@ -759,7 +994,11 @@ int Stardust_Barrage::self_test::run(void)
                 { "drop_pickup", drop_pickup_check },
                 { "progression", progression_check },
                 { "upgrade_apply", upgrade_apply_check },
-                { "boss_phase", boss_phase_check }
+                { "boss_phase", boss_phase_check },
+                { "enemy_kind_ext", enemy_kind_ext_check },
+                { "elite_affix", elite_affix_check },
+                { "combo", combo_check },
+                { "aim_mode", aim_mode_check }
         };
 
         cout << "[self-test] start\n";
@@ -843,8 +1082,8 @@ int Stardust_Barrage::soak::run(int seconds)
                         restart_num++;
                 }
 
-                advance_play_frame(world, store, weapon, wave, boss, combat, prog, hud,
-                        scripted_dir(), dt);
+                advance_play_frame(world, store, weapon, wave, boss, combat, prog, score_board,
+                        hud, scripted_dir(), dt);
 
                 elapsed += dt;
 

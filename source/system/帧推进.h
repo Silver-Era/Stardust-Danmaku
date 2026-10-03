@@ -38,7 +38,10 @@
 <8>Progression_System::update：吸收掉落物 → 累计经验 → 升级判定 → 抽取候选
    —— 必须在战斗之后：本帧击杀产生的掉落物要等到下一帧才可能被吸收，
       这样"击杀 → 掉落 → 吸收"三段在同帧内不会互相踩踏
-<9>Hud_Notice::advance：提示计时衰减
+<9>Score_Board::tick：连击窗口计时衰减
+   —— 计分板订阅死亡事件，而"连击超时清零"是一条随时间推进的规则，
+      故调用点收敛在帧序里（帧序仍是每帧规则的唯一实现）
+<10>Hud_Notice::advance：提示计时衰减
 
 本函数不含渲染、不含阶段切换、不含输入轮询：
 <1>渲染由渲染器负责（见 渲染器.h）
@@ -53,7 +56,8 @@ namespace Stardust_Barrage
         //推进一个逻辑帧
         void advance_play_frame(World& world, Entity_Store& store, Weapon_System& weapon,
                 Wave_System& wave, Boss_System& boss, Combat_System& combat,
-                Progression_System& prog, Hud_Notice& hud, const vec2& move_dir, float dt);
+                Progression_System& prog, Score_Board& score_board, Hud_Notice& hud,
+                const vec2& move_dir, float dt);
 }
 
 #endif

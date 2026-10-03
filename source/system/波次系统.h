@@ -42,6 +42,8 @@ namespace Stardust_Barrage
                 float spawn_rate(void) const;
                 //本局累计投放数（自检与统计用）
                 int spawned(void) const;
+                //本局已进行时间（秒；结算的"存活时长"与"每秒伤害"据此计算）
+                float elapsed_time(void) const;
 
                 //复位
                 void reset(void);

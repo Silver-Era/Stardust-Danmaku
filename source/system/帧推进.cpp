@@ -13,7 +13,8 @@ using namespace Stardust_Barrage;
 //推进一个逻辑帧
 void Stardust_Barrage::advance_play_frame(World& world, Entity_Store& store,
         Weapon_System& weapon, Wave_System& wave, Boss_System& boss, Combat_System& combat,
-        Progression_System& prog, Hud_Notice& hud, const vec2& move_dir, float dt)
+        Progression_System& prog, Score_Board& score_board, Hud_Notice& hud,
+        const vec2& move_dir, float dt)
 {
         //极端卡顿（切窗口、断点）时钳制步长
         if (dt > frame_step_max)
@@ -74,6 +75,9 @@ void Stardust_Barrage::advance_play_frame(World& world, Entity_Store& store,
         //----- <8> 成长结算（吸收掉落 → 经验 → 升级 → 候选）-----
         prog.update(store);
 
-        //----- <9> 提示衰减 -----
+        //----- <9> 连击窗口衰减（超时清零）-----
+        score_board.tick(dt);
+
+        //----- <10> 提示衰减 -----
         hud.advance(dt);
 }

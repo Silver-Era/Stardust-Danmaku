@@ -48,6 +48,18 @@ namespace Stardust_Barrage
         void octahedron_draw(const octahedron& mesh, Vector3 center, float radius,
                 float spin, float scale, Color color);
 
+        /*
+        八面体棱线_绘制
+        沿网格的 12 条棱逐条画线段，用于给棱晶类形体描一道金属高光
+
+        参数含义与 octahedron_draw 一致，另加 lift（棱线沿径向浮出表面的比例）：
+        <1>棱线若与三角面共面，会因深度抖动而闪烁或被面本身遮住，故须浮出少许
+        <2>前提是网格由 octahedron_build 生成（corners 前 4 个为赤道点、后 2 个为上下尖点），
+           否则棱表与实际顶点不对应
+        */
+        void octahedron_edges_draw(const octahedron& mesh, Vector3 center, float radius,
+                float spin, float scale, float lift, Color color);
+
         //竖直八面体局部点_变换
         //把单位网格上的点搬到世界位置：绕竖直轴自转 → 按 radius × scale 缩放 → 平移
         //须与 octahedron_draw 用同一组 center / radius / spin / scale，

@@ -61,6 +61,10 @@ namespace Stardust_Barrage
                 //当前经验与升到下一级所需经验
                 int xp = 0;
                 int xp_need = 0;
+                //当前连击数（0 表示无连击；达到 2 层以上才在 HUD 上显示）
+                int combo = 0;
+                //本局最高连击
+                int combo_best = 0;
         };
 
         //渲染器
@@ -80,12 +84,18 @@ namespace Stardust_Barrage
                 void draw_play(const frame_view& view) const;
 
         private:
-                //绘制地图边界（世界坐标；供玩家判断"离边缘还有多远"）
-                void draw_map_border(void) const;
+                /*
+                绘制"贴近地图边缘"的屏幕边缘警示（界面相机内）
+                <1>本版次取消了地面上的显式边界线（亮线与加性光带），方位感改由
+                   本警示与右下角小地图承担：只有在玩家真的靠近边界时才给提示
+                <2>四边各自按"玩家距该边的余量"决定渐变的浓淡，远离时完全不绘制
+                */
+                void draw_edge_alert(const frame_view& view) const;
                 //绘制玩家（无敌期闪烁 + 发光）
                 void draw_player(const player& hero) const;
                 //绘制敌人（受击闪白 + 类型化轮廓）
-                void draw_enemies(vector<enemy>& list) const;
+                //形参取整帧视图而非敌人容器：射手在驻停时需要"敌人 → 玩家"方向来摆炮管
+                void draw_enemies(const frame_view& view) const;
                 //绘制投射物本体（光晕与拖尾由特效模块负责）
                 void draw_projectiles(vector<projectile>& list) const;
                 //绘制掉落物（经验晶粒：菱形八面体 + 上下浮动 + 自转）
@@ -95,6 +105,13 @@ namespace Stardust_Barrage
                         float now) const;
                 //绘制 HUD（得分 / 波次 / 击杀 / 等级 / 生命条 / 首领血条 / 帧率）
                 void draw_hud(const frame_view& view) const;
+                /*
+                绘制右下角小地图（界面相机内）
+                <1>本版次取消了地面上的显式边界线，方位感由"边缘警示 + 小地图"共同承担
+                <2>只画标记不画地形：小地图的职责是"敌我在哪、离边多远"，不是地形复刻
+                <3>受设置项 render.minimap 控制，关掉即完全不绘制
+                */
+                void draw_minimap(const frame_view& view) const;
                 //绘制滚动提示
                 void draw_notices(const frame_view& view) const;
 

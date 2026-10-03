@@ -38,6 +38,16 @@ namespace Stardust_Barrage
                         { 1, 5, 0 }, { 2, 5, 1 }, { 3, 5, 2 }, { 0, 5, 3 }
                 };
 
+                /*
+                八面体的十二条棱（索引指向 corners 的 6 个角点）
+                赤道四条（0-1-2-3 首尾相接）+ 上尖点(4)到下四点的四条 + 下尖点(5)到下四点的四条
+                */
+                constexpr int octa_edges[12][2] = {
+                        { 0, 1 }, { 1, 2 }, { 2, 3 }, { 3, 0 },
+                        { 0, 4 }, { 1, 4 }, { 2, 4 }, { 3, 4 },
+                        { 0, 5 }, { 1, 5 }, { 2, 5 }, { 3, 5 }
+                };
+
                 //顶点变换_取：绕竖直轴自转 → 按 k 缩放 → 平移到目标中心
                 inline Vector3 vertex_spin_get(Vector3 v, Vector3 center, float k,
                         float cos_spin, float sin_spin)
@@ -163,6 +173,29 @@ namespace Stardust_Barrage
         {
                 return vertex_spin_get(unit_point, center, radius * scale, cosf(spin),
                         sinf(spin));
+        }
+
+        //八面体棱线_绘制
+        void octahedron_edges_draw(const octahedron& mesh, Vector3 center, float radius,
+                float spin, float scale, float lift, Color color)
+        {
+                //空网格或非法缩放不绘制（corners 不足 6 个说明网格未被正确构建）
+                if (mesh.corners.size() < 6 || scale <= 0.0f)
+                        return;
+
+                //棱线端点按 radius × scale × lift 缩放：lift > 1 即浮出表面
+                float k = radius * scale * lift;
+                float cos_spin = cosf(spin);
+                float sin_spin = sinf(spin);
+
+                for (int e = 0; e < 12; e++)
+                {
+                        const Vector3& u0 = mesh.corners[octa_edges[e][0]];
+                        const Vector3& u1 = mesh.corners[octa_edges[e][1]];
+
+                        DrawLine3D(vertex_spin_get(u0, center, k, cos_spin, sin_spin),
+                                vertex_spin_get(u1, center, k, cos_spin, sin_spin), color);
+                }
         }
 
         //球面大圆点_取

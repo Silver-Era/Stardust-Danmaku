@@ -17,12 +17,15 @@
 <3>帧率计数由 raylib 直接画在屏幕像素坐标上（DrawFPS 不吃相机矩阵），故放在最后
 
 绘制层次（自下而上）：
-背景星空与网格 → 地图边界 → 投射物本体 → 投射物泛光拖尾 → 敌人 → 玩家
-→ 粒子与冲击环 → HUD → 滚动提示 → 受击红闪 → 帧率计数
+背景星空与网格 → 地表 → 投射物本体 → 投射物泛光拖尾 → 掉落物 → 敌人 → 玩家
+→ 粒子与冲击环 → 边缘警示 → HUD → 滚动提示 → 受伤红闪 → 帧率计数
+
+地图边界不再有地面显式画线：方位感改由"贴近边界时的屏幕边缘警示"与 HUD 右下角小地图承担，
+故世界图层里不存在任何代表地图四边的几何体。
 
 深度要点（3D 下易踩）：
 raylib 的三维基元不带法线光照，且开启深度测试；"同心嵌套"的几何体（外圈光晕包住本体）
-会被更近的外层表面遮挡，故本模块的地面光晕一律改为**贴地面偏移**的光池与光带，
+会被更近的外层表面遮挡，故本模块的地面光晕一律改为**贴地面偏移**的光池，
 不与本体柱 / 球在深度上重叠
 */
 
@@ -51,6 +54,20 @@ namespace
         constexpr Color color_elite_core{ 255, 74, 52, 255 };
         //精英爪尖（亮红）
         constexpr Color color_elite_claw{ 255, 108, 76, 255 };
+        //射手本体（青绿炮台）
+        constexpr Color color_ranged{ 62, 176, 148, 255 };
+        //射手炮口与支撑环（亮青绿）
+        constexpr Color color_ranged_core{ 168, 250, 220, 255 };
+        //自爆兵外壳（橙红尖弹）
+        constexpr Color color_bomber{ 208, 96, 34, 255 };
+        //自爆兵内核（炽黄）
+        constexpr Color color_bomber_core{ 255, 206, 96, 255 };
+        //精英词缀描边：迅捷（青）
+        constexpr Color color_affix_swift{ 96, 240, 220, 255 };
+        //精英词缀描边：护盾（蓝白）
+        constexpr Color color_affix_shield{ 150, 196, 255, 255 };
+        //精英词缀描边：狂暴（橙红）
+        constexpr Color color_affix_rage{ 255, 126, 72, 255 };
         //受击闪白
         constexpr Color color_flash{ 255, 255, 255, 255 };
         //玩家弹丸
@@ -67,16 +84,18 @@ namespace
         constexpr Color color_text{ 226, 232, 245, 255 };
         //HUD 次文字
         constexpr Color color_text_dim{ 140, 152, 178, 255 };
-        //地图边界线
-        constexpr Color color_border{ 70, 96, 148, 255 };
-        //地图边界内线
-        constexpr Color color_border_inner{ 36, 50, 78, 255 };
-        //地图边界内侧光带
-        constexpr Color color_border_glow{ 40, 120, 180, 255 };
         //HUD 面板底色
         constexpr Color color_panel{ 10, 14, 26, 160 };
         //HUD 面板强调条
         constexpr Color color_accent{ 90, 200, 255, 220 };
+        //连击数字（暖金：与"得分/伤害"一族同色系，但更亮）
+        constexpr Color color_combo{ 255, 206, 110, 255 };
+        //小地图底板
+        constexpr Color color_minimap_back{ 8, 12, 22, 190 };
+        //小地图边框
+        constexpr Color color_minimap_edge{ 90, 200, 255, 170 };
+        //小地图上的普通敌人标记
+        constexpr Color color_minimap_foe{ 214, 124, 124, 255 };
         //首领本体（深紫黑棱晶）
         constexpr Color color_boss{ 40, 28, 62, 255 };
         //首领内嵌核心（青紫，加性发光用）
@@ -137,32 +156,78 @@ namespace
                 DrawCylinderEx(Vector3{ pos.x, 0.2f, pos.y }, Vector3{ pos.x, 0.6f, pos.y },
                         radius, radius, 12, color);
         }
-
-        //地面光带（贴地的水平四边形，用于地图边界内侧的加性能量感）
-        inline void draw_ground_band(const vec2& center, float width, float depth, Color color)
-        {
-                DrawPlane(Vector3{ center.x, 0.3f, center.y }, Vector2{ width, depth }, color);
-        }
 }
 
-//玩家棱线（玩家专属装饰，故不进驻几何体模块）
+/*
+建模精度与共用网格
+
+<1>建模精度档位每帧现取（设置界面一改，下一帧的几何分段即随之变化）；
+   下标做夹取，使"配置文件被手改成越界值"也不会越界访问档位表
+<2>几个八面体网格与游戏状态无关（只与纵长比有关），故首次使用时构建一次并长期复用；
+   放在函数内静态量上，省去在渲染器里为每个形体各加一个成员
+*/
 namespace
 {
-        /*
-        八面体的十二条棱（索引指向网格的 6 个角点：0..3 为赤道、4 为上尖点、5 为下尖点）
-        赤道四条 + 上下尖点各自到赤道四点的四条
-        */
-        constexpr int hero_octa_edges[12][2] = {
-                { 0, 1 }, { 1, 2 }, { 2, 3 }, { 3, 0 },
-                { 0, 4 }, { 1, 4 }, { 2, 4 }, { 3, 4 },
-                { 0, 5 }, { 1, 5 }, { 2, 5 }, { 3, 5 }
-        };
+        //当前建模精度档位（夹到 [0, model_detail_levels - 1]）
+        int model_detail_get(void)
+        {
+                int level = config::get().render.model_detail;
+                if (level < 0)
+                        level = 0;
+                else if (level >= setting::model_detail_levels)
+                        level = setting::model_detail_levels - 1;
+                return level;
+        }
+
+        //正八面体（小兵两极晶锥用）
+        const octahedron& polar_mesh(void)
+        {
+                static const octahedron mesh = octahedron_build(1.0f);
+                return mesh;
+        }
+
+        //精英核心网格（纵长比取常量表 elite_core_elongation）
+        const octahedron& elite_core_mesh(void)
+        {
+                static const octahedron mesh = octahedron_build(setting::elite_core_elongation);
+                return mesh;
+        }
+
+        //首领外层核心网格（纵长比取常量表 boss_core_elongation）
+        const octahedron& boss_core_mesh(void)
+        {
+                static const octahedron mesh = octahedron_build(setting::boss_core_elongation);
+                return mesh;
+        }
+
+        //自爆兵外壳网格（纵长比取常量表 bomber_body_elongation）
+        const octahedron& bomber_mesh(void)
+        {
+                static const octahedron mesh = octahedron_build(setting::bomber_body_elongation);
+                return mesh;
+        }
+
+        //精英词缀 → 其地面环的颜色（无词缀时退回精英本体的红）
+        inline Color affix_color_get(elite_affix affix)
+        {
+                switch (affix)
+                {
+                case elite_affix::swift:
+                        return color_affix_swift;
+                case elite_affix::shield:
+                        return color_affix_shield;
+                case elite_affix::rage:
+                        return color_affix_rage;
+                default:
+                        return color_elite_core;
+                }
+        }
 }
 
 //敌人几何：小兵走"球体 + 箍带"，精英走"棱晶 + 晶刺 + 爪"，两套语汇刻意不混用
 namespace
 {
-        //小兵：宝蓝色球体，内透辉光，外裹数条白色条带
+        //小兵：宝蓝色球体，内透辉光，外裹数条白色条带，两极各伸出一枚晶锥
         //刻意不给手臂——双臂语汇整组留给精英，于是"有没有手臂"本身就是一眼可辨的类型信号
         void draw_normal_foe(Vector2 center, float radius, float body_h, bool detail, Color body,
                 Color core, float now)
@@ -171,13 +236,39 @@ namespace
                 Vector3 ball{ center.x, body_h * 0.55f, center.y };
                 float ball_r = radius * 1.05f;
 
+                //建模精度档位（球面分段、条带数量与段数都按档位取）
+                int level = model_detail_get();
+                int rings = setting::mob_sphere_rings_by_detail[level];
+                int slices = setting::mob_sphere_slices_by_detail[level];
+
                 //内辉光：加性小球，让球有"能量自内部透出"的观感
                 BeginBlendMode(BLEND_ADDITIVE);
                 DrawSphereEx(ball, ball_r * 0.74f, 6, 6, fade_glow(core, 0.34f));
                 EndBlendMode();
 
-                DrawSphereEx(ball, ball_r, setting::mob_sphere_rings, setting::mob_sphere_slices,
-                        body);
+                DrawSphereEx(ball, ball_r, rings, slices, body);
+
+                /*
+                两极晶锥：上下各一枚竖直小八面体，尖端自球面探出
+                <1>球体本身没有任何方向感，加上这对晶锥后，"上下轴"一眼可读，
+                   俯视下也能看出敌人是立着的而非一颗贴地的点
+                <2>晶锥用八面体网格绘制，自带逐面明暗，与纯色球面形成材质对比
+                <3>低档位省下这一层（档位越低图元越省）
+                */
+                if (level >= setting::core_edge_min_detail)
+                {
+                        //晶锥半径与上下偏移：尖端恰好自球面探出约 25% 球半径
+                        float spike_r = ball_r * 0.30f;
+                        float spike_offset = ball_r * 0.90f;
+
+                        //两极反向自转，避免整屏小兵像同一台机器上的零件
+                        float spin = now * setting::mob_core_spin_speed + center.x * 0.01f;
+
+                        octahedron_draw(polar_mesh(), Vector3{ ball.x, ball.y + spike_offset,
+                                ball.z }, spike_r, spin, 1.0f, core);
+                        octahedron_draw(polar_mesh(), Vector3{ ball.x, ball.y - spike_offset,
+                                ball.z }, spike_r, -spin, 1.0f, core);
+                }
 
                 //条带是"近看才有"的细节，远距离敌人省下这一层图元
                 if (!detail)
@@ -193,7 +284,11 @@ namespace
                 float band_thick = ball_r * 0.085f;
                 float span = 2.7f;
 
-                for (int band = 0; band < setting::mob_band_count; band++)
+                //条带数量与段数同受建模精度档位控制
+                int band_count = setting::mob_band_count_by_detail[level];
+                int band_seg = setting::mob_band_segment_by_detail[level];
+
+                for (int band = 0; band < band_count; band++)
                 {
                         //偶数条与奇数条反向自转，避免整群敌人像同一台机器上的零件
                         float tilt = 0.46f + 0.30f * band;
@@ -208,11 +303,10 @@ namespace
                         //弧的起点随自转缓慢移动
                         float start = now * 0.35f * ((band % 2 == 0) ? -1.0f : 1.0f) + band;
 
-                        for (int seg = 0; seg < setting::mob_band_segment; seg++)
+                        for (int seg = 0; seg < band_seg; seg++)
                         {
-                                float t0 = static_cast<float>(seg) / setting::mob_band_segment;
-                                float t1 = static_cast<float>(seg + 1)
-                                        / setting::mob_band_segment;
+                                float t0 = static_cast<float>(seg) / band_seg;
+                                float t1 = static_cast<float>(seg + 1) / band_seg;
 
                                 //越靠弧的两端越外翘，中段贴合球面
                                 float w0 = 1.0f + setting::mob_band_tip_extra
@@ -257,14 +351,24 @@ namespace
                 float face_x = side_z;
                 float face_z = -side_x;
 
-                //---------- 核心：上下两段四棱锥对拼成竖直长八面体 ----------
-                //四棱（而非原来的六棱）对应八面体的八个三角面；纵长由 core_tip 大于 core_r 给出
-                DrawCylinderEx(Vector3{ center.x, core_y, center.y },
-                        Vector3{ center.x, core_y + core_tip, center.y }, core_r, R * 0.06f,
-                        4, body);
-                DrawCylinderEx(Vector3{ center.x, core_y, center.y },
-                        Vector3{ center.x, core_y - core_tip, center.y }, core_r, R * 0.06f,
-                        4, body);
+                /*
+                核心：竖直长八面体，改走几何体模块的网格绘制
+                <1>从"两段四棱锥柱"改为网格后，八个三角面各自带明暗，
+                   核心因此有明确的体积与受光方向，而不是一整块平色
+                <2>纵长比由网格烘焙（elite_core_elongation），绘制半径给 core_r 时
+                   上下尖端恰好落在 core_y ± core_tip
+                */
+                octahedron_draw(elite_core_mesh(), Vector3{ center.x, core_y, center.y },
+                        core_r, 0.0f, 1.0f, body);
+
+                /*
+                核心棱线：达到建模精度门限时描出八面体的十二条棱
+                棱线取爪尖的亮红，与核心的斜向能量条同色，读作"棱晶内部的裂纹透光"
+                */
+                if (model_detail_get() >= setting::core_edge_min_detail)
+                        octahedron_edges_draw(elite_core_mesh(),
+                                Vector3{ center.x, core_y, center.y }, core_r, 0.0f, 1.0f,
+                                setting::core_edge_lift, claw);
 
                 /*
                 核心表面的斜向能量条：加性细棱柱，浮在核心表面之外一点点
@@ -528,6 +632,88 @@ namespace
                         DrawCylinderEx(root, tip, R * 0.11f, R * 0.012f, 4, body);
                 }
         }
+
+        /*
+        射手：扁球炮塔 + 沿朝向伸出的炮管 + 贴地支撑环
+        <1>与"小兵是球、精英是棱晶"两套语汇都不重合：炮管是它独有的识别特征，
+           俯视下也能一眼分出"这家伙在远处放冷枪"
+        <2>炮管指向由调用方给的朝向向量决定（敌人每帧朝玩家重算速度方向，
+           但射手在驻停时速度为零，故朝向另由 pos→hero 方向单独传入）
+        <3>图元数刻意压低：射手中后期数量可观，炮管只用一个六棱柱加一颗亮核
+        */
+        void draw_ranged_foe(Vector2 center, float radius, float body_h, float face_x,
+                float face_z, bool detail, Color body, Color core, float now)
+        {
+                float R = radius;
+
+                //炮塔：略扁的球，落在身高中部（离地不高，读作"贴地的火力点"）
+                Vector3 turret{ center.x, body_h * 0.55f, center.y };
+                DrawSphereEx(turret, R * 1.02f, 8, 12, body);
+
+                //炮管：沿朝向伸出的细柱，管口略粗并带一颗亮核
+                float barrel_len = R * 2.4f;
+                Vector3 muzzle{ turret.x + face_x * barrel_len,
+                        turret.y + body_h * 0.14f,
+                        turret.z + face_z * barrel_len };
+
+                DrawCylinderEx(turret, muzzle, R * 0.34f, R * 0.42f, 6, body);
+                DrawSphereEx(muzzle, R * 0.38f, 5, 5, core);
+
+                //贴地支撑环：把"这是个架在地面上的炮台"补完整
+                draw_ground_ring(vec2{ center.x, center.y }, R * 1.30f, 0.0f,
+                        fade_glow(core, 0.60f));
+
+                //瞄准镜是近看才有的细节
+                if (!detail)
+                        return;
+
+                //随开火节拍脉动的亮核（相位掺入横坐标，避免整屏同步闪）
+                float glow = 1.0f + 0.18f * sinf(now * 4.2f + center.x * 0.02f);
+                DrawSphereEx(Vector3{ turret.x, turret.y + R * 0.86f, turret.z }, R * 0.26f * glow,
+                        5, 5, core);
+        }
+
+        /*
+        自爆兵：竖直尖弹外壳 + 脉动的炽热内核 + 四根引信刺
+        <1>外壳用八面体网格（逐面明暗），与球体小兵形成材质对比
+        <2>内核为加性发光球，尺寸随脉动呼吸——"引信在烧"的读图信号
+        <3>速度最快、外形最尖，玩家应当优先点掉它
+        */
+        void draw_bomber_foe(Vector2 center, float radius, float body_h, bool detail, Color body,
+                Color core, float now)
+        {
+                float R = radius;
+
+                //脉动系数（纯呈现，不影响任何玩法数值）
+                float pulse = 1.0f + 0.10f * sinf(now * 7.0f + center.x * 0.05f);
+
+                Vector3 at{ center.x, body_h * 0.58f, center.y };
+
+                //外壳：竖直尖弹
+                octahedron_draw(bomber_mesh(), at, R * 1.12f * pulse, now * 1.8f, 1.0f, body);
+
+                //炽热内核
+                BeginBlendMode(BLEND_ADDITIVE);
+                DrawSphereEx(at, R * 0.66f * pulse, 6, 6, fade_glow(core, 0.60f));
+                EndBlendMode();
+
+                //引信刺是近看才有的细节
+                if (!detail)
+                        return;
+
+                for (int i = 0; i < 4; i++)
+                {
+                        float az = 1.5707963f * static_cast<float>(i) + now * 0.9f;
+                        float dx = cosf(az);
+                        float dz = sinf(az);
+
+                        Vector3 root{ at.x + dx * R * 0.86f, at.y, at.z + dz * R * 0.86f };
+                        Vector3 tip{ at.x + dx * R * 1.62f, at.y + R * 0.42f,
+                                at.z + dz * R * 1.62f };
+
+                        DrawCylinderEx(root, tip, R * 0.15f, R * 0.03f, 4, core);
+                }
+        }
 }
 
 //HUD 字号（设计单位）
@@ -541,6 +727,8 @@ namespace
         constexpr float hud_hp_size = 20.0f;
         //滚动提示
         constexpr float notice_size = 22.0f;
+        //连击数
+        constexpr float hud_combo_size = 28.0f;
         //边距
         constexpr float hud_margin = 18.0f;
 }
@@ -609,8 +797,6 @@ void Renderer::draw_play(const frame_view& view) const
         //地表紧接背景：草地、河道与植被都贴在地面上下，故居于所有实体之下
         terrain.draw();
 
-        draw_map_border();
-
         //掉落物最先落地（经验晶粒贴地，位于所有实体之下）
         if (view.drops != nullptr)
                 draw_drops(*view.drops);
@@ -627,8 +813,7 @@ void Renderer::draw_play(const frame_view& view) const
                 effects.draw_glow(*view.projectiles);
 
         //敌人
-        if (view.enemies != nullptr)
-                draw_enemies(*view.enemies);
+        draw_enemies(view);
 
         //玩家最上层
         if (view.hero != nullptr)
@@ -641,6 +826,9 @@ void Renderer::draw_play(const frame_view& view) const
 
         //---------- 界面层：设计坐标系的 HUD 与提示 ----------
         BeginMode2D(view::ui_camera());
+
+        //边缘警示先画：它在最底层，HUD 与提示压在它之上
+        draw_edge_alert(view);
 
         draw_hud(view);
         draw_notices(view);
@@ -658,51 +846,78 @@ void Renderer::draw_play(const frame_view& view) const
                 DrawFPS(view::width() - 96, 14);
 }
 
-//绘制地图边界
-void Renderer::draw_map_border(void) const
+//绘制“贴近地图边缘”的屏幕边缘警示（界面相机内）
+void Renderer::draw_edge_alert(const frame_view& view) const
 {
-        //以原点为中心的四边矩形边框（世界坐标；y 取略高于地面以压住网格线）
+        //玩家缺失时不提示（主菜单与结算不经过本函数，此处只是兜底）
+        if (view.hero == nullptr)
+                return;
+
+        //地图半宽半高与玩家位置
         float hw = setting::map_half_width;
         float hh = setting::map_half_height;
-        constexpr float line_h = 2.0f;
 
-        //四角点，按逆时针排列，相邻两点构成一条边
-        Vector3 corner[4] = {
-                Vector3{ -hw, line_h, -hh },
-                Vector3{ hw, line_h, -hh },
-                Vector3{ hw, line_h, hh },
-                Vector3{ -hw, line_h, hh }
+        //玩家距各边的余量（正值表示尚在边界之内）
+        float margin_x = hw - fabsf(view.hero->pos.x);
+        float margin_y = hh - fabsf(view.hero->pos.y);
+
+        //警示强度：0 表示够远，1 表示已贴边（线性归一后夹取）
+        auto level_of = [](float margin)
+        {
+                float t = 1.0f - margin / setting::edge_alert_margin;
+                if (t < 0.0f)
+                        t = 0.0f;
+                else if (t > 1.0f)
+                        t = 1.0f;
+                return t;
         };
 
-        //内侧光带：贴地的加性光条，使边界像"能量墙"而非一条死线
-        constexpr float band_width = 26.0f;
-        float band_inset = band_width * 0.5f;
-        BeginBlendMode(BLEND_ADDITIVE);
-        draw_ground_band(vec2{ 0.0f, -hh + band_inset }, hw * 2.0f, band_width,
-                fade_glow(color_border_glow, 0.10f));
-        draw_ground_band(vec2{ 0.0f, hh - band_inset }, hw * 2.0f, band_width,
-                fade_glow(color_border_glow, 0.10f));
-        draw_ground_band(vec2{ -hw + band_inset, 0.0f }, band_width, hh * 2.0f,
-                fade_glow(color_border_glow, 0.10f));
-        draw_ground_band(vec2{ hw - band_inset, 0.0f }, band_width, hh * 2.0f,
-                fade_glow(color_border_glow, 0.10f));
-        EndBlendMode();
+        float lv_left = (view.hero->pos.x < 0.0f) ? level_of(margin_x) : 0.0f;
+        float lv_right = (view.hero->pos.x > 0.0f) ? level_of(margin_x) : 0.0f;
+        float lv_top = (view.hero->pos.y < 0.0f) ? level_of(margin_y) : 0.0f;
+        float lv_bottom = (view.hero->pos.y > 0.0f) ? level_of(margin_y) : 0.0f;
 
-        //外层亮线：细圆柱沿四条边铺设，在任何俯仰角下都有稳定可见的粗细
-        for (int i = 0; i < 4; i++)
-                DrawCylinderEx(corner[i], corner[(i + 1) % 4], 3.0f, 3.0f, 6, color_border);
+        //屏幕设计尺寸（界面相机下即设计单位）
+        float w = view::layout_width();
+        float h = view::layout_height();
 
-        //内层暗线：整体内移少许，双层勾边让边界更利落
-        constexpr float inner_inset = 3.0f;
-        Vector3 inner[4] = {
-                Vector3{ -hw + inner_inset, line_h, -hh + inner_inset },
-                Vector3{ hw - inner_inset, line_h, -hh + inner_inset },
-                Vector3{ hw - inner_inset, line_h, hh - inner_inset },
-                Vector3{ -hw + inner_inset, line_h, hh - inner_inset }
+        //渐变带厚度按强度增长（越贴边越厚），颜色固定为暖橙红
+        auto band_thickness = [](float level)
+        {
+                return setting::edge_alert_thickness * level;
         };
-        for (int i = 0; i < 4; i++)
-                DrawCylinderEx(inner[i], inner[(i + 1) % 4], 1.5f, 1.5f, 6,
-                        color_border_inner);
+
+        //向内侧渐隐的实心色
+        auto tone_of = [](float level)
+        {
+                unsigned char a = static_cast<unsigned char>(150.0f * level);
+                return Color{ 255, 96, 72, a };
+        };
+
+        //左边缘：自左向右渐隐
+        float t_left = band_thickness(lv_left);
+        if (t_left > 0.5f)
+                DrawRectangleGradientH(0, 0, static_cast<int>(t_left), static_cast<int>(h),
+                        tone_of(lv_left), Color{ 255, 96, 72, 0 });
+
+        //右边缘：自右向左渐隐
+        float t_right = band_thickness(lv_right);
+        if (t_right > 0.5f)
+                DrawRectangleGradientH(static_cast<int>(w - t_right), 0,
+                        static_cast<int>(t_right), static_cast<int>(h),
+                        Color{ 255, 96, 72, 0 }, tone_of(lv_right));
+
+        //上边缘：自上向下渐隐
+        float t_top = band_thickness(lv_top);
+        if (t_top > 0.5f)
+                DrawRectangleGradientV(0, 0, static_cast<int>(w), static_cast<int>(t_top),
+                        tone_of(lv_top), Color{ 255, 96, 72, 0 });
+
+        //下边缘：自下向上渐隐
+        float t_bottom = band_thickness(lv_bottom);
+        if (t_bottom > 0.5f)
+                DrawRectangleGradientV(0, static_cast<int>(h - t_bottom), static_cast<int>(w),
+                        static_cast<int>(t_bottom), Color{ 255, 96, 72, 0 }, tone_of(lv_bottom));
 }
 
 //绘制玩家
@@ -765,20 +980,10 @@ void Renderer::draw_player(const player& hero) const
         /*
         棱线高光：八面体十二条棱逐条描近白色
         <1>棱上的高光是金属块最典型的光学特征，这一层顶替原先立方体回字纹所承担的"发光轮廓"职责
-        <2>端点按 hero_octa_edge_lift 径向浮出表面，避免与三角面共面而深度抖动或被面本身遮住
-        <3>棱线与本体共用同一组 spin / scale，天然同步转动与呼吸
+        <2>棱线的自转 / 缩放 / 浮出统一在几何体模块内施加，与本体天然同步
         */
-        float lift = breathe * setting::hero_octa_edge_lift;
-
-        for (int e = 0; e < 12; e++)
-        {
-                const Vector3& u0 = hero_octa.corners[hero_octa_edges[e][0]];
-                const Vector3& u1 = hero_octa.corners[hero_octa_edges[e][1]];
-
-                DrawLine3D(octahedron_point_transform(u0, body_center, radius, spin, lift),
-                        octahedron_point_transform(u1, body_center, radius, spin, lift),
-                        color_hero_core);
-        }
+        octahedron_edges_draw(hero_octa, body_center, radius, spin, breathe,
+                setting::hero_octa_edge_lift, color_hero_core);
 
         /*
         顶部光标：八面体上尖点之上悬浮的一颗小亮核，缓慢升降
@@ -794,8 +999,14 @@ void Renderer::draw_player(const player& hero) const
 }
 
 //绘制敌人
-void Renderer::draw_enemies(vector<enemy>& list) const
+void Renderer::draw_enemies(const frame_view& view) const
 {
+        //敌人容器缺失则无物可画
+        if (view.enemies == nullptr)
+                return;
+
+        vector<enemy>& list = *view.enemies;
+
         //可视区裁剪：细节化之后单个敌人的图元数上升，故先按视野剔除
         const vec2& focus = view::focus();
         float cull_w = view::visible_half_width() + 60.0f;
@@ -818,10 +1029,37 @@ void Renderer::draw_enemies(vector<enemy>& list) const
                 //按类型取色，受击期间整体闪白
                 bool boss = (foe.kind == enemy_kind::boss);
                 bool elite = (foe.kind == enemy_kind::elite);
-                Color body = boss ? color_boss : (elite ? color_elite : color_normal);
-                Color core = boss ? color_boss_core
-                        : (elite ? color_elite_core : color_normal_core);
-                Color claw = boss ? color_boss_horn : color_elite_claw;
+                bool ranged = (foe.kind == enemy_kind::ranged);
+                bool bomber = (foe.kind == enemy_kind::bomber);
+
+                Color body = color_normal;
+                Color core = color_normal_core;
+                Color claw = color_elite_claw;
+
+                if (boss)
+                {
+                        body = color_boss;
+                        core = color_boss_core;
+                        claw = color_boss_horn;
+                }
+                else if (elite)
+                {
+                        body = color_elite;
+                        core = color_elite_core;
+                }
+                else if (ranged)
+                {
+                        body = color_ranged;
+                        core = color_ranged_core;
+                        claw = color_ranged_core;
+                }
+                else if (bomber)
+                {
+                        body = color_bomber;
+                        core = color_bomber_core;
+                        claw = color_bomber_core;
+                }
+
                 if (foe.flash > 0.0f)
                 {
                         body = color_flash;
@@ -831,9 +1069,16 @@ void Renderer::draw_enemies(vector<enemy>& list) const
 
                 Vector2 center{ foe.pos.x, foe.pos.y };
 
-                //身高（3D 的 y 方向）：首领整体最大，精英次之
-                float body_h = boss ? setting::boss_render_height
-                        : (elite ? setting::elite_render_height : setting::enemy_render_height);
+                //身高（3D 的 y 方向）：首领整体最大，精英次之，自爆兵再次
+                float body_h = setting::enemy_render_height;
+                if (boss)
+                        body_h = setting::boss_render_height;
+                else if (elite)
+                        body_h = setting::elite_render_height;
+                else if (bomber)
+                        body_h = setting::bomber_render_height;
+                else if (ranged)
+                        body_h = setting::ranged_render_height;
 
                 float offset_x = foe.pos.x - focus.x;
                 float offset_y = foe.pos.y - focus.y;
@@ -841,17 +1086,23 @@ void Renderer::draw_enemies(vector<enemy>& list) const
                         <= detail_range * detail_range;
 
                 //发光底衬：首领最亮最大，精英次之
-                float pool_scale = boss ? 3.0f : (elite ? 2.6f : 1.9f);
-                float pool_glow = boss ? 0.26f : (elite ? 0.22f : 0.14f);
+                float pool_scale = boss ? 3.0f : (elite ? 2.6f : (bomber ? 2.2f : 1.9f));
+                float pool_glow = boss ? 0.26f : (elite ? 0.22f : (bomber ? 0.20f : 0.14f));
                 BeginBlendMode(BLEND_ADDITIVE);
                 draw_ground_pool(foe.pos, foe.radius * pool_scale, fade_glow(core, pool_glow));
                 EndBlendMode();
 
-                //首领与精英在地面补一圈外环，使威胁等级一眼可辨
+                /*
+                地面外环：首领与精英各补一圈，使威胁等级一眼可辨
+                <1>精英的环色按词缀区分（迅捷青 / 护盾蓝白 / 狂暴橙红），
+                   玩家不看形体也能从环色读出这只精英的额外特性
+                <2>射手自带贴地支撑环、自爆兵自带炽热内核，故不再另加底环
+                */
                 if (boss)
                         draw_ground_ring(foe.pos, foe.radius + 12.0f, 0.0f, color_boss_core);
                 else if (elite)
-                        draw_ground_ring(foe.pos, foe.radius + 5.0f, 0.0f, color_elite_core);
+                        draw_ground_ring(foe.pos, foe.radius + 5.0f, 0.0f,
+                                affix_color_get(foe.affix));
 
                 /*
                 朝向：敌人每帧朝玩家重算速度方向，故速度方向即"面朝方向"。
@@ -870,12 +1121,40 @@ void Renderer::draw_enemies(vector<enemy>& list) const
                 float side_x = -face_z;
                 float side_z = face_x;
 
-                //三套语汇各自成型：小兵球与箍带、精英棱晶与爪、首领嵌套核心与环带
+                /*
+                各类型一套独立语汇：
+                小兵球与箍带、精英棱晶与爪、首领嵌套核心与环带、射手炮台、自爆尖弹
+                */
                 if (boss)
                         draw_boss_foe(center, foe.radius, body_h, detail, now);
                 else if (elite)
                         draw_elite_foe(center, foe.radius, body_h, side_x, side_z, detail,
                                 body, core, claw, now, foe.pos.x + foe.pos.y);
+                else if (ranged)
+                {
+                        /*
+                        射手朝向另行计算：它在"驻停"状态下速度为零，
+                        速度方向退化为兜底值，炮管会横指 +X 而不是指向玩家
+                        */
+                        float aim_x = 1.0f;
+                        float aim_z = 0.0f;
+
+                        if (view.hero != nullptr)
+                        {
+                                vec2 to_hero = view.hero->pos - foe.pos;
+                                float len = to_hero.length();
+                                if (len > 1e-3f)
+                                {
+                                        aim_x = to_hero.x / len;
+                                        aim_z = to_hero.y / len;
+                                }
+                        }
+
+                        draw_ranged_foe(center, foe.radius, body_h, aim_x, aim_z, detail,
+                                body, core, now);
+                }
+                else if (bomber)
+                        draw_bomber_foe(center, foe.radius, body_h, detail, body, core, now);
                 else
                         draw_normal_foe(center, foe.radius, body_h, detail, body, core, now);
         }
@@ -995,24 +1274,24 @@ void Renderer::draw_boss_foe(Vector2 center, float radius, float body_h, bool de
         /*
         三层嵌套核心：由外到内逐层收缩并转亮
         <1>外层近黑紫（剪影厚重），内层转青紫，形成"外壳包着一团能量"的层次
-        <2>每层都是上下两段四棱锥对拼，四棱对应八面体的八个三角面
+        <2>每层都是同一枚竖直八面体网格按比例缩小绘制，逐面明暗让核心有体积感
         <3>逐层收缩比例取 boss_core_layer_scale，收敛快于线性，故内层很小而集中
         */
         float layer_r = core_r;
-        float layer_tip = core_tip;
         Color layer_color = color_boss;
 
         for (int layer = 0; layer < 3; layer++)
         {
-                DrawCylinderEx(Vector3{ center.x, core_y, center.y },
-                        Vector3{ center.x, core_y + layer_tip, center.y }, layer_r, R * 0.05f,
-                        4, layer_color);
-                DrawCylinderEx(Vector3{ center.x, core_y, center.y },
-                        Vector3{ center.x, core_y - layer_tip, center.y }, layer_r, R * 0.05f,
-                        4, layer_color);
+                octahedron_draw(boss_core_mesh(), Vector3{ center.x, core_y, center.y },
+                        layer_r, 0.0f, 1.0f, layer_color);
+
+                //外层棱线（达到建模精度门限时）：亮青描边把"外壳 / 内核"的层次勾出来
+                if (layer == 0 && model_detail_get() >= setting::core_edge_min_detail)
+                        octahedron_edges_draw(boss_core_mesh(),
+                                Vector3{ center.x, core_y, center.y }, layer_r, 0.0f, 1.0f,
+                                setting::core_edge_lift, color_boss_edge);
 
                 layer_r *= setting::boss_core_layer_scale;
-                layer_tip *= setting::boss_core_layer_scale;
                 layer_color = color_boss_core;
         }
 
@@ -1112,6 +1391,22 @@ void Renderer::draw_hud(const frame_view& view) const
         //等级（面板内第四行）
         ui_font::draw(TextFormat(text::hud_level, view.level), hud_margin + 4.0f, 108.0f,
                 hud_small_size, color_text_dim);
+
+        /*
+        连击：紧贴信息面板下方，连击达到 2 层才出现
+        <1>字号随层数递增（夹在上限），"越连越热"的反馈不需要额外的动画系统
+        <2>首杀不显示：连击 1 与"没有连击"在观感上应当没有区别
+        */
+        if (view.combo >= 2)
+        {
+                float combo_size = hud_combo_size
+                        + static_cast<float>(view.combo) * 0.35f;
+                if (combo_size > hud_combo_size * 1.8f)
+                        combo_size = hud_combo_size * 1.8f;
+
+                ui_font::draw(TextFormat(text::hud_combo, view.combo), hud_margin + 4.0f, 148.0f,
+                        combo_size, color_combo);
+        }
 
         //---------- 左下生命条：圆角底槽 + 随比例变色的前景 + 刻度 ----------
         const player* hero = view.hero;
@@ -1245,6 +1540,76 @@ void Renderer::draw_hud(const frame_view& view) const
                 ui_font::draw_center(text::hud_boss, center_x, bar_y + boss_bar_h + 6.0f,
                         hud_small_size, color_text);
         }
+
+        //---------- 右下角小地图（受设置项 render.minimap 控制）----------
+        if (config::get().render.minimap)
+                draw_minimap(view);
+}
+
+//绘制右下角小地图
+void Renderer::draw_minimap(const frame_view& view) const
+{
+        //标记所需的数据缺一即不画（无头与主菜单都不会走到这里，属兜底）
+        if (view.hero == nullptr || view.enemies == nullptr)
+                return;
+
+        float w = setting::minimap_width;
+        float h = setting::minimap_height;
+        float x = view::layout_width() - w - setting::minimap_margin;
+        float y = view::layout_height() - h - setting::minimap_margin;
+
+        //底板与边框
+        DrawRectangleRounded(Rectangle{ x, y, w, h }, 0.10f, 4, color_minimap_back);
+        DrawRectangleRoundedLinesEx(Rectangle{ x, y, w, h }, 0.10f, 4, 1.5f, color_minimap_edge);
+
+        //世界坐标 → 小地图坐标（地图以原点为中心、四边对称，故整体线性映射即可）
+        float sx = w / (setting::map_half_width * 2.0f);
+        float sy = h / (setting::map_half_height * 2.0f);
+
+        auto to_map = [&](const vec2& p) -> Vector2
+        {
+                return Vector2{ x + (p.x + setting::map_half_width) * sx,
+                        y + (p.y + setting::map_half_height) * sy };
+        };
+
+        /*
+        敌人标记：按类型取色与大小（首领最醒目）
+        <1>不按可视区裁剪：小地图的价值恰恰在于显示"画面之外还有什么"
+        <2>每帧至多与敌人数量同阶的矩形绘制，属可接受开销
+        */
+        for (enemy& foe : *view.enemies)
+        {
+                if (!foe.valid())
+                        continue;
+
+                Vector2 p = to_map(foe.pos);
+
+                float size = setting::minimap_blip_size;
+                Color tone = color_minimap_foe;
+
+                if (foe.kind == enemy_kind::boss)
+                {
+                        size *= 2.6f;
+                        tone = color_boss_core;
+                }
+                else if (foe.kind == enemy_kind::elite)
+                {
+                        size *= 1.8f;
+                        tone = color_elite_core;
+                }
+                else if (foe.kind == enemy_kind::ranged)
+                        tone = color_ranged_core;
+                else if (foe.kind == enemy_kind::bomber)
+                        tone = color_bomber_core;
+
+                DrawRectangle(static_cast<int>(p.x - size), static_cast<int>(p.y - size),
+                        static_cast<int>(size * 2.0f), static_cast<int>(size * 2.0f), tone);
+        }
+
+        //玩家标记：亮白方点，画在全部敌人标记之上（混战时也必须一眼找到自己）
+        Vector2 self = to_map(view.hero->pos);
+        DrawRectangle(static_cast<int>(self.x - 3.0f), static_cast<int>(self.y - 3.0f), 6, 6,
+                color_text);
 }
 
 //绘制滚动提示

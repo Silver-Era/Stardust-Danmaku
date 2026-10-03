@@ -42,6 +42,14 @@ namespace Stardust_Barrage::setting
         inline constexpr int window_min_width = 960;
         //窗口最小高（像素）
         inline constexpr int window_min_height = 540;
+        /*
+        窗口底部为任务栏预留的纵向余量（像素）
+        raylib 只给"显示器整屏尺寸"，不给"可用工作区"，故居中与夹取时按该值预留，
+        否则窗口底部会被任务栏遮住（左下生命条与经验条被切的直接原因）
+        */
+        inline constexpr int window_taskbar_margin = 56;
+        //窗口四周为边框预留的余量（像素）
+        inline constexpr int window_edge_margin = 16;
 
         //地图半宽（世界单位）——取设计半宽的五倍
         inline constexpr float map_half_width = design_width * 0.5f * 5.0f;
@@ -188,6 +196,10 @@ namespace Stardust_Barrage::setting
         inline constexpr float enemy_render_height = 20.0f;
         //精英柱体高度
         inline constexpr float elite_render_height = 42.0f;
+        //射手炮塔高度（比小兵略低：贴地架设的火力点）
+        inline constexpr float ranged_render_height = 18.0f;
+        //自爆兵高度（略高于小兵：竖直尖弹的形体）
+        inline constexpr float bomber_render_height = 26.0f;
         //弹丸球心离地高度
         inline constexpr float projectile_render_height = 16.0f;
         //粒子球心离地高度
@@ -285,13 +297,8 @@ namespace Stardust_Barrage::setting
         //玩家八面体棱线浮出表面的比例（避免与三角面共面而深度抖动或被完全遮挡）
         inline constexpr float hero_octa_edge_lift = 1.006f;
 
-        //小怪球体的环数与分段数（两者相乘决定球面面数）
-        inline constexpr int mob_sphere_rings = 12;
-        inline constexpr int mob_sphere_slices = 16;
-        //小怪球体外包裹条带的数量
-        inline constexpr int mob_band_count = 4;
-        //单条包裹条带的段数（每段一根细柱，段数越多弧线越平滑）
-        inline constexpr int mob_band_segment = 4;
+        //小怪球体的环数与分段数、包裹条带的数量与段数已迁至"十六、扩展玩法"
+        //（按建模精度档位给出多档取值：mob_sphere_rings_by_detail 等），故本组不再保留单一值
         //包裹条带两端超出球面的比例，形成翘角
         inline constexpr float mob_band_tip_extra = 0.16f;
 
@@ -425,6 +432,128 @@ namespace Stardust_Barrage::setting
         inline constexpr float boss_spiral_step_deg = 17.0f;
         //双重螺旋中第二环相对第一环的角度偏移（度）
         inline constexpr float boss_double_ring_offset_deg = 11.0f;
+
+        //========================================================================
+        // 十六、扩展玩法（新敌人 / 精英词缀 / 连击 / 建模精度 / 界面辅助）
+        //    本组由"全维度升级"版次引入：
+        //    <1>两类新杂兵（射手 / 自爆兵）的数值与其投放权重
+        //    <2>精英词缀的数值（迅捷 / 护盾 / 狂暴）
+        //    <3>连击窗口与得分加成
+        //    <4>建模精度档位表（由设置项 render.model_detail 取用）
+        //    <5>边缘警示与小地图的设计单位尺寸
+        //========================================================================
+
+        //---------- 射手（远距离拉开身位并发射瞄准弹）----------
+        //射手半径
+        inline constexpr float ranged_radius = 11.0f;
+        //射手生命
+        inline constexpr int ranged_hp = 18;
+        //射手移动速度（慢于小兵，靠弹幕而非冲撞施压）
+        inline constexpr float ranged_speed = 46.0f;
+        //射手接触伤害（很低：射手不以身体接触为主要威胁）
+        inline constexpr int ranged_contact_damage = 2;
+        //射手击杀得分
+        inline constexpr int ranged_score = 25;
+        //射手开火间隔（秒）
+        inline constexpr float ranged_fire_interval = 2.4f;
+        //射手维持的作战距离：小于该值则后退，大于该值则前进（形成"吊射"站位）
+        inline constexpr float ranged_keep_distance = 250.0f;
+        //射手作战距离的容差带（带宽内驻停不移动，避免前进/后退在临界点上抖动）
+        inline constexpr float ranged_keep_band = 40.0f;
+        //射手弹（瞄准玩家单发）
+        inline constexpr float ranged_bullet_radius = 5.0f;
+        inline constexpr float ranged_bullet_speed = 250.0f;
+        //伤害刻意低于精英弹（单个射手每 2.4 秒才一发，但射手中期数量可观）
+        inline constexpr int ranged_bullet_damage = 3;
+        inline constexpr float ranged_bullet_life = 4.0f;
+
+        //---------- 自爆兵（高速冲撞，接触即爆）----------
+        //自爆兵半径
+        inline constexpr float bomber_radius = 13.0f;
+        //自爆兵生命（脆：以速度换生存）
+        inline constexpr int bomber_hp = 26;
+        //自爆兵速度（快于小兵，逼玩家优先处理，但不过快到"贴脸来不及反应"）
+        inline constexpr float bomber_speed = 120.0f;
+        //自爆兵击杀得分
+        inline constexpr int bomber_score = 20;
+        /*
+        自爆兵爆裂伤害（接触玩家时结算；只走战斗系统的单一伤害口径）
+        刻意低于"小兵接触伤害的数倍"而非数十点：自爆兵成群冲上来时，
+        单只爆裂伤害过高会让玩家被瞬间秒杀，压测中的重开次数暴涨、同屏规模反而下降
+        */
+        inline constexpr int bomber_blast_damage = 8;
+        //自爆兵爆裂半径（世界单位，仅用于表现层的冲击环尺寸）
+        inline constexpr float bomber_blast_radius = 96.0f;
+        //自爆兵爆裂的相机震动强度（屏幕像素）
+        inline constexpr float bomber_blast_shake = 14.0f;
+        //自爆兵外壳的纵长比（大于 1 即竖直拉长的尖弹形体）
+        inline constexpr float bomber_body_elongation = 1.35f;
+
+        //---------- 杂兵投放权重（百分比，仅在"非精英"投放时掷骰）----------
+        /*
+        两项权重刻意压低（合计 18%）：新敌人是为"打法变化"服务的，
+        若占比过高，小兵密度与精英数量会同步被稀释，同屏规模与压测基线都会下滑
+        */
+        //射手占比
+        inline constexpr int spawn_ranged_percent = 12;
+        //自爆兵占比（与射手互斥，掷骰顺序为 先射手、再自爆兵、否则小兵）
+        inline constexpr int spawn_bomber_percent = 6;
+
+        //---------- 精英词缀 ----------
+        //精英带词缀的概率（0~1）
+        inline constexpr float elite_affix_chance = 0.55f;
+        //"迅捷"词缀的速度倍率
+        inline constexpr float affix_swift_speed_mul = 1.45f;
+        //"护盾"词缀的受伤缩放（越小越硬）
+        inline constexpr float affix_shield_damage_scale = 0.55f;
+        //"狂暴"词缀的接触伤害倍率
+        inline constexpr float affix_rage_damage_mul = 1.8f;
+        //"狂暴"词缀的弹幕追加发数
+        inline constexpr int affix_rage_extra_bullet = 4;
+
+        //---------- 连击 ----------
+        //连击窗口（秒）：超过该时长无击杀则连击清零
+        inline constexpr float combo_window = 2.6f;
+        //每层连击的得分加成比例（得分倍率 = 1 + 层数 x 本值）
+        inline constexpr float combo_bonus_per = 0.06f;
+        //计入加成的连击层数上限（防止长连把得分推到失真的量级）
+        inline constexpr int combo_bonus_cap = 24;
+
+        //---------- 建模精度档位（下标 = 设置项 render.model_detail 的取值）----------
+        //档位数量
+        inline constexpr int model_detail_levels = 3;
+        //小兵球体的环数（按档位）
+        inline constexpr int mob_sphere_rings_by_detail[model_detail_levels] = { 8, 12, 16 };
+        //小兵球体的分段数（按档位）
+        inline constexpr int mob_sphere_slices_by_detail[model_detail_levels] = { 10, 16, 24 };
+        //小兵包裹条带数量（按档位）
+        inline constexpr int mob_band_count_by_detail[model_detail_levels] = { 2, 4, 5 };
+        //单条包裹条带的段数（按档位）
+        inline constexpr int mob_band_segment_by_detail[model_detail_levels] = { 2, 4, 6 };
+        //核心棱线高光生效的最低档位（达到该档位才画棱线，低档省下这批图元）
+        inline constexpr int core_edge_min_detail = 1;
+        //核心棱线浮出表面的比例（避免与棱锥面共面而深度抖动）
+        inline constexpr float core_edge_lift = 1.03f;
+        //小兵内核八面体的赤道半径 ÷ 球半径
+        inline constexpr float mob_core_radius_scale = 0.46f;
+        //小兵内核八面体的绕竖直轴自转角速度（弧度/秒）
+        inline constexpr float mob_core_spin_speed = 1.15f;
+
+        //---------- 边缘警示（取消地面边界线后的弱提示，设计单位）----------
+        //距地图边界的警示起始距离：进入该范围后屏幕对应边出现渐变提示
+        inline constexpr float edge_alert_margin = 280.0f;
+        //警示渐变带的最大厚度（设计单位）
+        inline constexpr float edge_alert_thickness = 30.0f;
+
+        //---------- 小地图（HUD 右下角，设计单位）----------
+        //小地图宽
+        inline constexpr float minimap_width = 188.0f;
+        //小地图高（与地图半宽半高成比例：地图为 5:2.8125 的扁矩形，此处取近似）
+        inline constexpr float minimap_height = 106.0f;
+        //小地图距屏幕右下角的边距
+        inline constexpr float minimap_margin = 18.0f;
+        //小地图上敌人标记的半边长
+        inline constexpr float minimap_blip_size = 2.2f;
 }
 
 #endif

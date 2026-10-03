@@ -9,7 +9,8 @@
         "player_speed": 280.0,
         "player_hp": 120,
         "weapon_cooldown": 0.12,
-        "weapon_damage": 12
+        "weapon_damage": 12,
+        "aim_mode": 0
     },
     "render": {
         "screen_shake": true,
@@ -18,7 +19,9 @@
         "show_fps": false,
         "terrain_detail": true,
         "damage_number": true,
-        "fps_limit": 60
+        "fps_limit": 60,
+        "minimap": true,
+        "model_detail": 2
     },
     "window": {
         "fullscreen": false,

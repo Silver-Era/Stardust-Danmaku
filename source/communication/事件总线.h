@@ -61,14 +61,19 @@ namespace Stardust_Barrage
         // 二、订阅者一：计分板（逻辑层，只认得分与击杀数）
         //========================================================================
 
-        //计分板
+        /*
+        计分板
+        <1>只认得分与击杀数，并按"连击"给得分加成
+        <2>连击需要按时间衰减，故除事件回调外还提供 tick(dt)；
+           调用点只有一处——系统层的帧推进（保证"每帧规则"仍集中在系统层）
+        */
         class Score_Board
         {
         public:
                 //接入事件总线
                 explicit Score_Board(engine::Event_Broker& broker);
 
-                //总得分
+                //总得分（含连击加成）
                 int score(void) const;
                 //小兵击杀数
                 int normal_killed(void) const;
@@ -76,6 +81,14 @@ namespace Stardust_Barrage
                 int elite_killed(void) const;
                 //首领击杀数
                 int boss_killed(void) const;
+                //当前连击数（0 表示无连击）
+                int combo(void) const;
+                //本局最高连击
+                int combo_best(void) const;
+
+                //推进一帧：连击窗口计时衰减，超时清零
+                void tick(float dt);
+
                 //复位
                 void reset(void);
 
@@ -91,6 +104,12 @@ namespace Stardust_Barrage
                 int elite_kill_num = 0;
                 //首领击杀数
                 int boss_kill_num = 0;
+                //当前连击数
+                int combo_num = 0;
+                //本局最高连击
+                int combo_best_num = 0;
+                //连击剩余保持时间（秒；归零即连击清零）
+                float combo_timer = 0.0f;
 
                 //事件节点（必须最后声明：其构造会捕获 this 并注册回调）
                 Event_Node node;

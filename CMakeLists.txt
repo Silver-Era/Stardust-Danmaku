@@ -129,10 +129,11 @@ set(SRC_ENTITY
         source/entity/成长.cpp
 )
 
-# communication：事件总线与订阅者、配置装载
+# communication：事件总线与订阅者、配置装载、生涯记录
 set(SRC_EVENT
         source/communication/事件总线.cpp
         source/communication/配置装载.cpp
+        source/communication/生涯记录.cpp
 )
 
 # system：战斗 / 武器 / 波次 / 首领 / 成长 / 帧推进

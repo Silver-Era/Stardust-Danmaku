@@ -1,11 +1,18 @@
 #include "武器.h"
 #include "设置数据.h"
+#include "../foundation/视口.h"
 
 /*
 武器实现
 
 出膛是"生成"动作，故必须发生在主循环重建世界索引之前（见 帧推进.h 的帧序约定）；
 Fire 事件在出膛的同一处发布，表现层因此与弹丸出生严格同帧，不会有延迟感。
+
+瞄准模式（设置项 combat.aim_mode）：
+<1>0 自动索敌：朝向取射程内最近的敌人，无目标不开火（本作原行为）
+<2>1 鼠标校准：朝向取"玩家 → 鼠标世界点"，但仍需射程内有敌人才开火
+<3>2 鼠标自由：朝向取鼠标世界点，且按冷却即可开火（不需要索敌）
+鼠标世界点由 视口::pointer_world 反解，本模块不直接接触 raylib 的输入接口
 */
 
 using namespace Stardust_Barrage;
@@ -30,12 +37,27 @@ void Weapon_System::update(Entity_Store& store)
         vec2 dir{ 0.0f, 0.0f };
         bool found = store.nearest_enemy(hero.pos, setting::weapon_range, dir);
 
-        //命中则更新瞄准方向（无目标时保持上一次朝向待机）
-        if (found)
+        //瞄准模式（每帧现取，设置一改下一帧即生效）
+        int aim_mode = config::get().combat.aim_mode;
+
+        //鼠标模式：朝向改由"玩家 → 鼠标世界点"给出
+        if (aim_mode >= 1)
+        {
+                vec2 to_pointer = view::pointer_world() - hero.pos;
+
+                //鼠标与玩家几乎重合时不改朝向（保持上一次，避免方向抖动）
+                if (to_pointer.length_sq() > 4.0f)
+                        hero.aim = vec_normalize(to_pointer);
+        }
+        //自动索敌模式：有目标则更新朝向（无目标时保持上一次朝向待机）
+        else if (found)
                 hero.aim = dir;
 
-        //无目标不开火
-        if (!found)
+        //开火条件：鼠标自由模式不需要索敌；其余两种模式必须有目标
+        bool can_fire = (aim_mode >= 2) ? true : found;
+
+        //不满足开火条件则不开火
+        if (!can_fire)
                 return;
 
         //冷却未结束不开火

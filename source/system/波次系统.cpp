@@ -103,6 +103,12 @@ int Wave_System::spawned(void) const
         return spawn_num;
 }
 
+//本局已进行时间
+float Wave_System::elapsed_time(void) const
+{
+        return elapsed;
+}
+
 //复位
 void Wave_System::reset(void)
 {
@@ -203,23 +209,50 @@ void Wave_System::spawn_one(Entity_Store& store)
         pos.x = clamp(pos.x, -setting::map_half_width, setting::map_half_width);
         pos.y = clamp(pos.y, -setting::map_half_height, setting::map_half_height);
 
-        //掷骰决定是否为精英（万分位精度足以表达个位数百分比）
-        bool elite = rng(0, 9999) < static_cast<int64_t>(
-                config::get().difficulty.elite_chance * 10000.0f);
-
         //初始朝向随机：Entity_Store::advance 每帧会朝玩家重算方向，
         //此处只为决定"出生瞬间"的朝向与速度大小
         float deg = static_cast<float>(rng(0, 359));
         float rad = deg * (std::numbers::pi_v<float> / 180.0f);
         vec2 init_dir{ cos(rad), sin(rad) };
 
-        //速度：精英固定，小兵在区间内随机
-        float speed = elite ? setting::elite_speed
-                : static_cast<float>(rng(static_cast<int64_t>(setting::normal_speed_min),
-                        static_cast<int64_t>(setting::normal_speed_max)));
+        //---------- 类型与词缀的掷骰 ----------
+        //掷骰决定是否为精英（万分位精度足以表达个位数百分比）
+        bool elite = rng(0, 9999) < static_cast<int64_t>(
+                config::get().difficulty.elite_chance * 10000.0f);
+
+        //先判精英（精英概率取自设置），非精英再按固定权重在三类杂兵间掷骰
+        enemy_kind kind = enemy_kind::normal;
+        elite_affix affix = elite_affix::none;
+        float speed = static_cast<float>(rng(static_cast<int64_t>(setting::normal_speed_min),
+                static_cast<int64_t>(setting::normal_speed_max)));
+
+        if (elite)
+        {
+                kind = enemy_kind::elite;
+                speed = setting::elite_speed;
+
+                //精英按概率带词缀：掷到 1~3 分别对应迅捷 / 护盾 / 狂暴
+                float affix_roll = static_cast<float>(rng(0, 9999)) / 10000.0f;
+                if (affix_roll < setting::elite_affix_chance)
+                        affix = static_cast<elite_affix>(1 + rng(0, 2));
+        }
+        else
+        {
+                //权重掷骰：射手区间 → 自爆兵区间 → 其余为小兵
+                int roll = static_cast<int>(rng(0, 99));
+                if (roll < setting::spawn_ranged_percent)
+                {
+                        kind = enemy_kind::ranged;
+                        speed = setting::ranged_speed;
+                }
+                else if (roll < setting::spawn_ranged_percent + setting::spawn_bomber_percent)
+                {
+                        kind = enemy_kind::bomber;
+                        speed = setting::bomber_speed;
+                }
+        }
 
         //入池
-        store.spawn_enemy(pos, init_dir * speed,
-                elite ? enemy_kind::elite : enemy_kind::normal);
+        store.spawn_enemy(pos, init_dir * speed, kind, affix);
         spawn_num++;
 }

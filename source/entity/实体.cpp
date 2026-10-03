@@ -61,7 +61,8 @@ void Entity_Store::reset(void)
 }
 
 //生成敌人
-uint64_t Entity_Store::spawn_enemy(const vec2& pos, const vec2& vel, enemy_kind kind)
+uint64_t Entity_Store::spawn_enemy(const vec2& pos, const vec2& vel, enemy_kind kind,
+        elite_affix affix)
 {
         //从对象池取用槽位（可能复用已回收的编号）
         uint64_t id = enemy_pool.build();
@@ -76,6 +77,7 @@ uint64_t Entity_Store::spawn_enemy(const vec2& pos, const vec2& vel, enemy_kind 
         slot->vel = vel;
         slot->speed = vel.length();
         slot->flash = 0.0f;
+        slot->affix = elite_affix::none;
 
         //按类型套用数值
         if (kind == enemy_kind::elite)
@@ -85,6 +87,24 @@ uint64_t Entity_Store::spawn_enemy(const vec2& pos, const vec2& vel, enemy_kind 
                 slot->hp = setting::elite_hp;
                 slot->contact_damage = setting::elite_contact_damage;
                 slot->fire_timer = setting::elite_fire_interval;
+
+                /*
+                精英词缀：只在精英身上生效
+                <1>迅捷改写速度标量（advance 每帧按该标量重算速度向量，故改标量即改速度）
+                <2>狂暴改写接触伤害，弹幕发数的加成在 advance 发射时另算
+                <3>护盾不改这里的任何数值，它在战斗系统的伤害结算处削减受伤
+                */
+                if (affix == elite_affix::swift)
+                {
+                        slot->speed *= setting::affix_swift_speed_mul;
+                        slot->vel = slot->vel * setting::affix_swift_speed_mul;
+                }
+                else if (affix == elite_affix::rage)
+                        slot->contact_damage = static_cast<int>(
+                                static_cast<float>(slot->contact_damage)
+                                * setting::affix_rage_damage_mul);
+
+                slot->affix = affix;
         }
         else if (kind == enemy_kind::boss)
         {
@@ -96,6 +116,25 @@ uint64_t Entity_Store::spawn_enemy(const vec2& pos, const vec2& vel, enemy_kind 
                 slot->phase = 0;
                 slot->pattern_timer = setting::boss_pattern_interval_1;
                 slot->spiral_angle = 0.0f;
+        }
+        else if (kind == enemy_kind::ranged)
+        {
+                slot->kind = enemy_kind::ranged;
+                slot->radius = setting::ranged_radius;
+                slot->hp = setting::ranged_hp;
+                slot->contact_damage = setting::ranged_contact_damage;
+                //出生即进入一个完整间隔的冷却，避免刚落地就朝玩家开火
+                slot->fire_timer = setting::ranged_fire_interval;
+        }
+        else if (kind == enemy_kind::bomber)
+        {
+                slot->kind = enemy_kind::bomber;
+                slot->radius = setting::bomber_radius;
+                slot->hp = setting::bomber_hp;
+                //自爆兵的伤害全部来自"接触即爆"，接触伤害本身记 0，
+                //使战斗系统不必分辨"接触伤害"与"爆裂伤害"两条口径
+                slot->contact_damage = 0;
+                slot->fire_timer = 0.0f;
         }
         else
         {
@@ -317,7 +356,29 @@ void Entity_Store::advance(float dt)
 
                 //朝向玩家重算方向（大小取本敌人速度标量）
                 vec2 to_hero = hero_data.pos - e.pos;
-                e.vel = vec_normalize(to_hero) * e.speed;
+
+                if (e.kind == enemy_kind::ranged)
+                {
+                        /*
+                        射手：维持作战距离的"吊射"站位
+                        <1>远于区间上沿则前进，近于下沿则后退，区间内驻停
+                        <2>区间以 ranged_keep_distance 为中心的 ±带宽给出，
+                           带宽取常量表内的固定值，避免"前进-后退"在临界点上抖动
+                        */
+                        float dist = to_hero.length();
+                        vec2 dir = vec_normalize(to_hero);
+
+                        if (dist > setting::ranged_keep_distance
+                                        + setting::ranged_keep_band)
+                                e.vel = dir * e.speed;
+                        else if (dist < setting::ranged_keep_distance
+                                        - setting::ranged_keep_band)
+                                e.vel = dir * (-e.speed);
+                        else
+                                e.vel = vec2{ 0.0f, 0.0f };
+                }
+                else
+                        e.vel = vec_normalize(to_hero) * e.speed;
 
                 //位移
                 e.pos += e.vel * dt;
@@ -340,11 +401,18 @@ void Entity_Store::advance(float dt)
                         {
                                 e.fire_timer = setting::elite_fire_interval;
 
+                                //狂暴词缀的精英每轮多发数发，弹幕因此更密
+                                int fire_count = setting::elite_fire_count;
+                                if (e.affix == elite_affix::rage)
+                                        fire_count += setting::affix_rage_extra_bullet;
+                                if (fire_count < 1)
+                                        fire_count = 1;
+
                                 //每轮独立取随机起始角，避免多只精英弹幕完全同相
                                 float base_deg = static_cast<float>(rng(0, 359));
-                                float step_deg = 360.0f / static_cast<float>(setting::elite_fire_count);
+                                float step_deg = 360.0f / static_cast<float>(fire_count);
 
-                                for (int k = 0; k < setting::elite_fire_count; k++)
+                                for (int k = 0; k < fire_count; k++)
                                 {
                                         float rad = (base_deg + step_deg * static_cast<float>(k))
                                                 * (std::numbers::pi_v<float> / 180.0f);
@@ -357,6 +425,25 @@ void Entity_Store::advance(float dt)
                                                 setting::enemy_bullet_life,
                                                 bullet_owner::enemy);
                                 }
+                        }
+                }
+
+                //---------- 射手行为：周期性发射瞄准玩家的单发弹 ----------
+                if (e.kind == enemy_kind::ranged)
+                {
+                        e.fire_timer -= dt;
+
+                        //冷却到点则打一发（方向朝玩家当前位置，不做提前量）
+                        if (e.fire_timer <= 0.0f)
+                        {
+                                e.fire_timer = setting::ranged_fire_interval;
+
+                                vec2 aim = vec_normalize(hero_data.pos - e.pos);
+                                spawn_projectile(e.pos, aim * setting::ranged_bullet_speed,
+                                        setting::ranged_bullet_radius,
+                                        setting::ranged_bullet_damage,
+                                        setting::ranged_bullet_life,
+                                        bullet_owner::enemy);
                         }
                 }
         }

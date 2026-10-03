@@ -65,6 +65,8 @@ void config::replace(const settings& value)
                 clamp_float(current.combat.weapon_cooldown, weapon_cooldown_min, weapon_cooldown_max);
         current.combat.weapon_damage =
                 clamp_int(current.combat.weapon_damage, weapon_damage_min, weapon_damage_max);
+        current.combat.aim_mode =
+                clamp_int(current.combat.aim_mode, aim_mode_min, aim_mode_max);
 
         //---------- 窗口组 ----------
         current.window.view_zoom =
@@ -72,9 +74,11 @@ void config::replace(const settings& value)
         current.window.resolution_index =
                 clamp_int(current.window.resolution_index, 0, resolution_count - 1);
 
-        //---------- 渲染组（帧率上限）----------
+        //---------- 渲染组（帧率上限 / 建模精度）----------
         current.render.fps_limit =
                 clamp_int(current.render.fps_limit, fps_limit_min, fps_limit_max);
+        current.render.model_detail =
+                clamp_int(current.render.model_detail, model_detail_min, model_detail_max);
 
         //---------- 成长组 ----------
         current.progression.xp_gain_mul =

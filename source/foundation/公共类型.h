@@ -135,12 +135,29 @@ namespace Stardust_Barrage
         //敌人类型
         enum class enemy_kind
         {
-                //小兵
+                //小兵（冲撞型，以数量压制）
                 normal,
                 //精英（周期释放环形弹幕）
                 elite,
                 //首领（三阶段弹幕，见 Boss 系统）
-                boss
+                boss,
+                //射手（维持距离并发射瞄准弹）
+                ranged,
+                //自爆兵（高速冲撞玩家，接触即爆）
+                bomber
+        };
+
+        //精英词缀（仅精英使用；决定其额外特性与描边颜色）
+        enum class elite_affix
+        {
+                //无词缀
+                none,
+                //迅捷：移动速度提升
+                swift,
+                //护盾：受到的伤害按比例削减
+                shield,
+                //狂暴：接触伤害提升且弹幕更密
+                rage
         };
 
         //掉落物档位（按掉落来源分档，决定经验值基档与呈现尺寸）

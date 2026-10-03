@@ -115,7 +115,34 @@ namespace
                 place_world_camera();
         }
 
-        //按显示器比例算出"自动"档的窗口尺寸，并夹到下限
+        //把窗口尺寸夹进"能完整落在显示器可用范围内"的区间
+        //（下限是常量表的最小尺寸，上限是显示器尺寸减去四周余量）
+        void fit_to_monitor(int& w, int& h)
+        {
+                int mon_w = GetMonitorWidth(GetCurrentMonitor());
+                int mon_h = GetMonitorHeight(GetCurrentMonitor());
+
+                int max_w = mon_w - setting::window_edge_margin * 2;
+                int max_h = mon_h - setting::window_taskbar_margin - setting::window_edge_margin;
+
+                //显示器比最小窗口还小时仍保底给最小尺寸，避免夹出非法值
+                if (max_w < setting::window_min_width)
+                        max_w = setting::window_min_width;
+                if (max_h < setting::window_min_height)
+                        max_h = setting::window_min_height;
+
+                if (w < setting::window_min_width)
+                        w = setting::window_min_width;
+                if (h < setting::window_min_height)
+                        h = setting::window_min_height;
+
+                if (w > max_w)
+                        w = max_w;
+                if (h > max_h)
+                        h = max_h;
+        }
+
+        //按显示器比例算出"自动"档的窗口尺寸，并夹到下限与显示器可用范围
         void auto_window_size(int& out_w, int& out_h)
         {
                 int mon_w = GetMonitorWidth(GetCurrentMonitor());
@@ -124,11 +151,39 @@ namespace
                 out_w = static_cast<int>(static_cast<float>(mon_w) * setting::window_screen_ratio);
                 out_h = static_cast<int>(static_cast<float>(mon_h) * setting::window_screen_ratio);
 
-                //低于下限则抬到下限（小屏 / 高缩放场景下仍保证可玩）
-                if (out_w < setting::window_min_width)
-                        out_w = setting::window_min_width;
-                if (out_h < setting::window_min_height)
-                        out_h = setting::window_min_height;
+                fit_to_monitor(out_w, out_h);
+        }
+
+        //把窗口摆到显示器中央，并夹进可用范围
+        //（直接按整屏高居中会把窗口底部推到任务栏之下，故纵向须预留任务栏余量）
+        void place_window_centered(int want_w, int want_h)
+        {
+                int mon_w = GetMonitorWidth(GetCurrentMonitor());
+                int mon_h = GetMonitorHeight(GetCurrentMonitor());
+
+                int pos_x = (mon_w - want_w) / 2;
+                int pos_y = (mon_h - want_h) / 2;
+
+                //可用范围：横向留边距，纵向底部留任务栏
+                int max_x = mon_w - want_w - setting::window_edge_margin;
+                int max_y = mon_h - want_h - setting::window_taskbar_margin;
+
+                if (max_x < 0)
+                        max_x = 0;
+                if (max_y < 0)
+                        max_y = 0;
+
+                if (pos_x < 0)
+                        pos_x = 0;
+                else if (pos_x > max_x)
+                        pos_x = max_x;
+
+                if (pos_y < 0)
+                        pos_y = 0;
+                else if (pos_y > max_y)
+                        pos_y = max_y;
+
+                SetWindowPosition(pos_x, pos_y);
         }
 }
 
@@ -165,12 +220,12 @@ void view::init(void)
                         want_h = entry.height;
                 }
 
-                int mon_w = GetMonitorWidth(GetCurrentMonitor());
-                int mon_h = GetMonitorHeight(GetCurrentMonitor());
+                //显式档位同样夹进显示器可用范围（否则大档位在小屏上会顶到屏幕之外）
+                fit_to_monitor(want_w, want_h);
 
                 //设尺寸并居中（SetWindowSize 会同步更新 raylib 记录的屏幕尺寸）
                 SetWindowSize(want_w, want_h);
-                SetWindowPosition((mon_w - want_w) / 2, (mon_h - want_h) / 2);
+                place_window_centered(want_w, want_h);
         }
 
         //以 raylib 实际记录值为准，避免 DPI 缩放导致的偏差
@@ -222,11 +277,11 @@ void view::apply_window(void)
                         want_h = entry.height;
                 }
 
-                int mon_w = GetMonitorWidth(GetCurrentMonitor());
-                int mon_h = GetMonitorHeight(GetCurrentMonitor());
+                //与 view::init 同一口径：先夹进可用范围，再摆到中央
+                fit_to_monitor(want_w, want_h);
 
                 SetWindowSize(want_w, want_h);
-                SetWindowPosition((mon_w - want_w) / 2, (mon_h - want_h) / 2);
+                place_window_centered(want_w, want_h);
         }
 
         //立即读回实际尺寸并同步相机，使改动本帧即可见
@@ -353,4 +408,29 @@ float view::visible_half_height(void)
 const vec2& view::focus(void)
 {
         return cam_focus;
+}
+
+//鼠标指向的世界地面点
+vec2 view::pointer_world(void)
+{
+        /*
+        用 view 自己缓存的屏幕尺寸做反解（GetScreenToWorldRayEx 而非 GetScreenToWorldRay）：
+        raylib 的取屏幕尺寸在无头模式下为 0，会算出非法射线；
+        而本模块的 screen_w / screen_h 在无头下保持设计分辨率，两处口径统一
+        */
+        Ray ray = GetScreenToWorldRayEx(GetMousePosition(), world_cam, screen_w, screen_h);
+
+        //射线方向几乎平行于地面时无交点（2.5D 相机俯角固定，正常不会发生）
+        if (fabsf(ray.direction.y) < 1e-4f)
+                return cam_focus;
+
+        //与地面平面 y=0 求交：t 为射线参数
+        float t = -ray.position.y / ray.direction.y;
+
+        //交点在相机之后（鼠标指向地平线以上）时退回焦点，避免给出身后的非法方向
+        if (t < 0.0f)
+                return cam_focus;
+
+        return vec2{ ray.position.x + ray.direction.x * t,
+                ray.position.z + ray.direction.z * t };
 }

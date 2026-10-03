@@ -30,9 +30,9 @@ using namespace Stardust_Barrage;
 
 namespace
 {
-        //面板设计尺寸（五组 21 项，三列布局；高度按最长列取）
+        //面板设计尺寸（五组 24 项，三列布局；高度按最长列取）
         constexpr float panel_width = 1240.0f;
-        constexpr float panel_height = 660.0f;
+        constexpr float panel_height = 580.0f;
 
         //三列横向位置与列宽（相对面板左上角；滑条行总宽 = slider_offset + slider_width
         //= 370，故最右列起点须 ≤ panel_width - 370，否则滑条会越出面板右缘）
@@ -42,7 +42,7 @@ namespace
 
         //两个分组的纵向位置（上下两段）
         constexpr float group_first_y = 56.0f;
-        constexpr float group_second_y = 274.0f;
+        constexpr float group_second_y = 300.0f;
         //分组标题占的高度：标题下方紧接首行
         constexpr float group_header_height = 30.0f;
 
@@ -53,15 +53,15 @@ namespace
         //滑条：标签占左侧，滑条居中，数值留在最右
         constexpr float slider_offset = 170.0f;
         constexpr float slider_width = 200.0f;
-        //下拉框（分辨率）宽度
-        constexpr float combo_width = 274.0f;
+        //下拉框（分辨率 / 瞄准模式 / 建模精度）宽度，与滑条等宽以保证不越出面板右缘
+        constexpr float combo_width = 200.0f;
 
         //底部按钮与提示
-        constexpr float button_y = 578.0f;
+        constexpr float button_y = 500.0f;
         constexpr float button_height = 38.0f;
         constexpr float button_margin = 32.0f;
         constexpr float button_gap = 16.0f;
-        constexpr float hint_y = 632.0f;
+        constexpr float hint_y = 552.0f;
 
         //文字设计字号
         constexpr float title_text_size = 26.0f;
@@ -86,6 +86,7 @@ namespace
                         && left.combat.player_hp == right.combat.player_hp
                         && left.combat.weapon_cooldown == right.combat.weapon_cooldown
                         && left.combat.weapon_damage == right.combat.weapon_damage
+                        && left.combat.aim_mode == right.combat.aim_mode
                         && left.render.screen_shake == right.render.screen_shake
                         && left.render.bullet_trail == right.render.bullet_trail
                         && left.render.hit_particle == right.render.hit_particle
@@ -93,6 +94,8 @@ namespace
                         && left.render.terrain_detail == right.render.terrain_detail
                         && left.render.damage_number == right.render.damage_number
                         && left.render.fps_limit == right.render.fps_limit
+                        && left.render.minimap == right.render.minimap
+                        && left.render.model_detail == right.render.model_detail
                         && left.window.fullscreen == right.window.fullscreen
                         && left.window.resolution_index == right.window.resolution_index
                         && left.window.view_zoom == right.window.view_zoom
@@ -141,9 +144,30 @@ void Settings_Panel::clear_window_pending(void)
 settings_action Settings_Panel::draw(void)
 {
         //---------- 尺寸换算：设计单位 → 屏幕像素 ----------
-        const float s = view::scale();
+        /*
+        面板缩放取三者最小值：界面缩放、按宽度装得下的缩放、按高度装得下的缩放
+        <1>只取界面缩放时，窄窗口（layout_width < panel_width）会把第三列推到屏幕之外，
+           "第三列不可见"正是由此而来（B4 修复项）
+        <2>取最小值后无论窗口多窄，面板整体始终完整落在屏幕内，只是整体略小
+        */
+        float s = view::scale();
         const float screen_w = static_cast<float>(view::width());
         const float screen_h = static_cast<float>(view::height());
+
+        //可用区域留 4% / 6% 的边距，避免面板紧贴屏幕边缘
+        float fit_w = screen_w * 0.94f / panel_width;
+        float fit_h = screen_h * 0.92f / panel_height;
+        if (fit_w < s)
+                s = fit_w;
+        if (fit_h < s)
+                s = fit_h;
+
+        //缩放下限护栏：面板再小也要保证文字可读（低于该值基本无法操作）
+        constexpr float scale_floor = 0.32f;
+        if (s < scale_floor)
+                s = scale_floor;
+
+        //面板在屏幕内居中
         const float origin_x = (screen_w - panel_width * s) * 0.5f;
         const float origin_y = (screen_h - panel_height * s) * 0.5f;
 
@@ -235,21 +259,29 @@ settings_action Settings_Panel::draw(void)
                 format("{}", draft.difficulty.enemy_cap));
         draft.difficulty.enemy_cap = static_cast<int>(enemy_cap_value + 0.5f);
 
-        //----- 第一列下：渲染 -----
-        group_header(column_left, group_second_y, text::settings_group_render);
+        //----- 第一列下：窗口 -----
+        group_header(column_left, group_second_y, text::settings_group_window);
 
-        switch_row(column_left, row_y(group_second_y, 0), text::settings_screen_shake,
-                &draft.render.screen_shake);
-        switch_row(column_left, row_y(group_second_y, 1), text::settings_bullet_trail,
-                &draft.render.bullet_trail);
-        switch_row(column_left, row_y(group_second_y, 2), text::settings_hit_particle,
-                &draft.render.hit_particle);
-        switch_row(column_left, row_y(group_second_y, 3), text::settings_show_fps,
-                &draft.render.show_fps);
-        switch_row(column_left, row_y(group_second_y, 4), text::settings_terrain_detail,
-                &draft.render.terrain_detail);
-        switch_row(column_left, row_y(group_second_y, 5), text::settings_damage_number,
-                &draft.render.damage_number);
+        switch_row(column_left, row_y(group_second_y, 0), text::settings_fullscreen,
+                &draft.window.fullscreen);
+
+        //分辨率：下拉框无 textLeft 参数，故标签另行绘制
+        ui_font::draw(text::settings_resolution, origin_x + column_left * s,
+                origin_y + (row_y(group_second_y, 1) + 6.0f) * s, row_text_size * s, color_group);
+        GuiComboBox(rect(column_left + slider_offset, row_y(group_second_y, 1), combo_width,
+                row_height), text::resolution_join, &draft.window.resolution_index);
+
+        slider_row(column_left, row_y(group_second_y, 2), text::settings_view_zoom,
+                &draft.window.view_zoom, config::view_zoom_min, config::view_zoom_max,
+                format("{:.2f}", draft.window.view_zoom));
+
+        //帧率上限是整数（每帧现取并交给 SetTargetFPS，改动下一帧即生效）
+        float fps_value = static_cast<float>(draft.render.fps_limit);
+        slider_row(column_left, row_y(group_second_y, 3), text::settings_fps_limit, &fps_value,
+                static_cast<float>(config::fps_limit_min),
+                static_cast<float>(config::fps_limit_max),
+                format("{}", draft.render.fps_limit));
+        draft.render.fps_limit = static_cast<int>(fps_value + 0.5f);
 
         //----- 第二列上：战斗 -----
         group_header(column_mid, group_first_y, text::settings_group_combat);
@@ -278,53 +310,59 @@ settings_action Settings_Panel::draw(void)
                 format("{}", draft.combat.weapon_damage));
         draft.combat.weapon_damage = static_cast<int>(damage_value + 0.5f);
 
-        //----- 第二列下：窗口 -----
-        group_header(column_mid, group_second_y, text::settings_group_window);
+        //瞄准模式（第 5 行）：下拉框三档，标签另行绘制（与分辨率同一做法）
+        ui_font::draw(text::settings_aim_mode, origin_x + column_mid * s,
+                origin_y + (row_y(group_first_y, 4) + 6.0f) * s, row_text_size * s, color_group);
+        GuiComboBox(rect(column_mid + slider_offset, row_y(group_first_y, 4), combo_width,
+                row_height), text::aim_mode_join, &draft.combat.aim_mode);
 
-        switch_row(column_mid, row_y(group_second_y, 0), text::settings_fullscreen,
-                &draft.window.fullscreen);
+        //----- 第二列下：成长 -----
+        group_header(column_mid, group_second_y, text::settings_group_growth);
 
-        //分辨率：下拉框无 textLeft 参数，故标签另行绘制
-        ui_font::draw(text::settings_resolution, origin_x + column_mid * s,
-                origin_y + (row_y(group_second_y, 1) + 6.0f) * s, row_text_size * s, color_group);
-        GuiComboBox(rect(column_mid + slider_offset, row_y(group_second_y, 1), combo_width,
-                row_height), text::resolution_join, &draft.window.resolution_index);
-
-        slider_row(column_mid, row_y(group_second_y, 2), text::settings_view_zoom,
-                &draft.window.view_zoom, config::view_zoom_min, config::view_zoom_max,
-                format("{:.2f}", draft.window.view_zoom));
-
-        //帧率上限是整数（每帧现取并交给 SetTargetFPS，改动下一帧即生效）
-        float fps_value = static_cast<float>(draft.render.fps_limit);
-        slider_row(column_mid, row_y(group_second_y, 3), text::settings_fps_limit, &fps_value,
-                static_cast<float>(config::fps_limit_min),
-                static_cast<float>(config::fps_limit_max),
-                format("{}", draft.render.fps_limit));
-        draft.render.fps_limit = static_cast<int>(fps_value + 0.5f);
-
-        //----- 第三列：成长 -----
-        group_header(column_right, group_first_y, text::settings_group_growth);
-
-        slider_row(column_right, row_y(group_first_y, 0), text::settings_xp_gain_mul,
+        slider_row(column_mid, row_y(group_second_y, 0), text::settings_xp_gain_mul,
                 &draft.progression.xp_gain_mul, config::xp_gain_mul_min, config::xp_gain_mul_max,
                 format("{:.2f}", draft.progression.xp_gain_mul));
 
-        slider_row(column_right, row_y(group_first_y, 1), text::settings_xp_need_scale,
+        slider_row(column_mid, row_y(group_second_y, 1), text::settings_xp_need_scale,
                 &draft.progression.xp_need_scale, config::xp_need_scale_min,
                 config::xp_need_scale_max, format("{:.2f}", draft.progression.xp_need_scale));
 
-        slider_row(column_right, row_y(group_first_y, 2), text::settings_pickup_radius_mul,
+        slider_row(column_mid, row_y(group_second_y, 2), text::settings_pickup_radius_mul,
                 &draft.progression.pickup_radius_mul, config::pickup_radius_mul_min,
                 config::pickup_radius_mul_max,
                 format("{:.2f}", draft.progression.pickup_radius_mul));
 
         //首领间隔是整数（单位是难度档位）
         float boss_interval_value = static_cast<float>(draft.progression.boss_wave_interval);
-        slider_row(column_right, row_y(group_first_y, 3), text::settings_boss_interval,
+        slider_row(column_mid, row_y(group_second_y, 3), text::settings_boss_interval,
                 &boss_interval_value, static_cast<float>(config::boss_wave_interval_min),
                 static_cast<float>(config::boss_wave_interval_max),
                 format("{}", draft.progression.boss_wave_interval));
         draft.progression.boss_wave_interval = static_cast<int>(boss_interval_value + 0.5f);
+
+        //----- 第三列：渲染（开关 7 项 + 建模精度下拉）-----
+        group_header(column_right, group_first_y, text::settings_group_render);
+
+        switch_row(column_right, row_y(group_first_y, 0), text::settings_screen_shake,
+                &draft.render.screen_shake);
+        switch_row(column_right, row_y(group_first_y, 1), text::settings_bullet_trail,
+                &draft.render.bullet_trail);
+        switch_row(column_right, row_y(group_first_y, 2), text::settings_hit_particle,
+                &draft.render.hit_particle);
+        switch_row(column_right, row_y(group_first_y, 3), text::settings_show_fps,
+                &draft.render.show_fps);
+        switch_row(column_right, row_y(group_first_y, 4), text::settings_terrain_detail,
+                &draft.render.terrain_detail);
+        switch_row(column_right, row_y(group_first_y, 5), text::settings_damage_number,
+                &draft.render.damage_number);
+        switch_row(column_right, row_y(group_first_y, 6), text::settings_minimap,
+                &draft.render.minimap);
+
+        //建模精度（第 8 行）：低 / 中 / 高
+        ui_font::draw(text::settings_model_detail, origin_x + column_right * s,
+                origin_y + (row_y(group_first_y, 7) + 6.0f) * s, row_text_size * s, color_group);
+        GuiComboBox(rect(column_right + slider_offset, row_y(group_first_y, 7), combo_width,
+                row_height), text::model_detail_join, &draft.render.model_detail);
 
         //---------- 底部按钮（等宽平分）----------
         const float usable_width = panel_width - button_margin * 2.0f;

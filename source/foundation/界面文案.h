@@ -32,6 +32,10 @@ namespace Stardust_Barrage::text
         inline constexpr const char* menu_line_start = "回车 / 空格      开始";
         //操作说明：设置
         inline constexpr const char* menu_line_quit = "ESC      设置";
+        //操作说明：暂停
+        inline constexpr const char* menu_line_pause = "P        暂停 / 继续";
+        //主菜单生涯记录行（得分与波次）
+        inline constexpr const char* menu_best = "历史最高分 %d      最高波次 %d";
 
         //========================================================================
         // 二、抬头显示（HUD）
@@ -53,6 +57,8 @@ namespace Stardust_Barrage::text
         inline constexpr const char* hud_boss = "首领";
         //首领阶段（血条右侧）
         inline constexpr const char* hud_boss_phase = "第 %d 阶段";
+        //连击数（连击达到 2 层以上才显示）
+        inline constexpr const char* hud_combo = "连击 %d";
 
         //========================================================================
         // 三、结算画面
@@ -70,6 +76,16 @@ namespace Stardust_Barrage::text
         inline constexpr const char* over_level = "等级   %d";
         //首领击杀行
         inline constexpr const char* over_boss = "首领   %d";
+        //存活时长行（参数为已格式化的 mm:ss）
+        inline constexpr const char* over_time = "时长   %s";
+        //每秒伤害行
+        inline constexpr const char* over_dps = "每秒伤害   %.1f";
+        //最高连击行
+        inline constexpr const char* over_max_combo = "最高连击   %d";
+        //历史最高分行
+        inline constexpr const char* over_best = "历史最高分   %d";
+        //刷新纪录标记
+        inline constexpr const char* over_record = "新纪录！";
         //重开与返回说明
         inline constexpr const char* over_hint = "回车 / 空格 / R   重新开始      ESC   返回菜单";
 
@@ -116,6 +132,9 @@ namespace Stardust_Barrage::text
         inline constexpr const char* settings_player_hp = "玩家生命";
         inline constexpr const char* settings_fire_interval = "射击间隔";
         inline constexpr const char* settings_weapon_damage = "单发伤害";
+        //瞄准模式（下拉框，名称以分号连接，供 raygui 组合框使用）
+        inline constexpr const char* settings_aim_mode = "瞄准模式";
+        inline constexpr const char* aim_mode_join = "自动索敌;鼠标校准;鼠标自由";
 
         //渲染组
         inline constexpr const char* settings_screen_shake = "屏幕震动";
@@ -124,6 +143,10 @@ namespace Stardust_Barrage::text
         inline constexpr const char* settings_show_fps = "帧率显示";
         inline constexpr const char* settings_terrain_detail = "地形细节";
         inline constexpr const char* settings_damage_number = "伤害数字";
+        inline constexpr const char* settings_minimap = "小地图";
+        //建模精度（下拉框）
+        inline constexpr const char* settings_model_detail = "模型细节";
+        inline constexpr const char* model_detail_join = "低;中;高";
 
         //窗口组
         inline constexpr const char* settings_fullscreen = "全屏";
@@ -189,7 +212,18 @@ namespace Stardust_Barrage::text
         inline constexpr const char* card_xp_gain_desc = "经验获取 +20%";
 
         //========================================================================
-        // 七、全部文案索引（字体模块据此收集码点，新增文案必须登记于此）
+        // 七、暂停界面
+        //========================================================================
+
+        //标题
+        inline constexpr const char* pause_title = "已暂停";
+        //副标题
+        inline constexpr const char* pause_subtitle = "按 P 继续游戏";
+        //底部提示
+        inline constexpr const char* pause_hint = "ESC 返回主菜单";
+
+        //========================================================================
+        // 八、全部文案索引（字体模块据此收集码点，新增文案必须登记于此）
         //========================================================================
 
         //全部界面文案
@@ -200,6 +234,8 @@ namespace Stardust_Barrage::text
                 menu_line_fire,
                 menu_line_start,
                 menu_line_quit,
+                menu_line_pause,
+                menu_best,
                 hud_score,
                 hud_wave,
                 hud_kills,
@@ -208,12 +244,18 @@ namespace Stardust_Barrage::text
                 hud_xp,
                 hud_boss,
                 hud_boss_phase,
+                hud_combo,
                 over_title,
                 over_score,
                 over_wave,
                 over_kills,
                 over_level,
                 over_boss,
+                over_time,
+                over_dps,
+                over_max_combo,
+                over_best,
+                over_record,
                 over_hint,
                 notice_elite_down,
                 notice_wave,
@@ -236,12 +278,17 @@ namespace Stardust_Barrage::text
                 settings_player_hp,
                 settings_fire_interval,
                 settings_weapon_damage,
+                settings_aim_mode,
+                aim_mode_join,
                 settings_screen_shake,
                 settings_bullet_trail,
                 settings_hit_particle,
                 settings_show_fps,
                 settings_terrain_detail,
                 settings_damage_number,
+                settings_minimap,
+                settings_model_detail,
+                model_detail_join,
                 settings_fullscreen,
                 settings_resolution,
                 settings_view_zoom,
@@ -280,7 +327,10 @@ namespace Stardust_Barrage::text
                 card_pickup_name,
                 card_pickup_desc,
                 card_xp_gain_name,
-                card_xp_gain_desc
+                card_xp_gain_desc,
+                pause_title,
+                pause_subtitle,
+                pause_hint
         };
 }
 

@@ -123,6 +123,35 @@ namespace Stardust_Barrage
                 return boss_kill_num;
         }
 
+        //当前连击数
+        int Score_Board::combo(void) const
+        {
+                return combo_num;
+        }
+
+        //本局最高连击
+        int Score_Board::combo_best(void) const
+        {
+                return combo_best_num;
+        }
+
+        //推进一帧：连击窗口计时衰减
+        void Score_Board::tick(float dt)
+        {
+                //无连击时无需计时
+                if (combo_num <= 0)
+                        return;
+
+                combo_timer -= dt;
+
+                //窗口到期即连击清零（下一次击杀将重新从 1 起算）
+                if (combo_timer <= 0.0f)
+                {
+                        combo_timer = 0.0f;
+                        combo_num = 0;
+                }
+        }
+
         //复位
         void Score_Board::reset(void)
         {
@@ -130,6 +159,9 @@ namespace Stardust_Barrage
                 normal_kill_num = 0;
                 elite_kill_num = 0;
                 boss_kill_num = 0;
+                combo_num = 0;
+                combo_best_num = 0;
+                combo_timer = 0.0f;
         }
 
         //事件处理
@@ -142,7 +174,25 @@ namespace Stardust_Barrage
                 //死亡事件：按得分字段累加，并按目标类型区分击杀计数
                 if (evt->tag == event_tag_death)
                 {
-                        score_num += evt->config.value("score", 0);
+                        /*
+                        连击：每次击杀先累加连击并重置窗口，再按连击层数给得分加成
+                        <1>首杀时连击为 1，加成倍率恰为 1.0（不改变单杀的得分口径）
+                        <2>层数计入加成时夹到 combo_bonus_cap，避免长连把得分推到失真的量级
+                        */
+                        combo_num++;
+                        if (combo_num > combo_best_num)
+                                combo_best_num = combo_num;
+                        combo_timer = setting::combo_window;
+
+                        int bonus_stack = combo_num - 1;
+                        if (bonus_stack > setting::combo_bonus_cap)
+                                bonus_stack = setting::combo_bonus_cap;
+
+                        float mul = 1.0f + static_cast<float>(bonus_stack)
+                                * setting::combo_bonus_per;
+
+                        int base = evt->config.value("score", 0);
+                        score_num += static_cast<int>(lround(static_cast<double>(base) * mul));
 
                         //载荷未标注类型时按小兵处理
                         string kind = evt->config.value("target_kind", string("normal"));

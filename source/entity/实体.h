@@ -75,6 +75,8 @@ namespace Stardust_Barrage
                 int contact_damage = setting::normal_contact_damage;
                 //类型
                 enemy_kind kind = enemy_kind::normal;
+                //精英词缀（仅精英使用；0 号即无词缀）
+                elite_affix affix = elite_affix::none;
                 //精英弹幕冷却剩余时间（秒，仅精英使用）
                 float fire_timer = setting::elite_fire_interval;
                 //首领阶段号（0 起，仅首领使用；数值数据，阶段推进规则在 Boss 系统）
@@ -146,8 +148,9 @@ namespace Stardust_Barrage
                 //重开：卸载全部有效对象并复位玩家（不调用 Object_Pool::clear）
                 void reset(void);
 
-                //生成敌人：返回对象池分配的编号
-                uint64_t spawn_enemy(const vec2& pos, const vec2& vel, enemy_kind kind);
+                //生成敌人：返回对象池分配的编号（affix 仅对精英有意义，其余类型忽略）
+                uint64_t spawn_enemy(const vec2& pos, const vec2& vel, enemy_kind kind,
+                        elite_affix affix = elite_affix::none);
                 //生成投射物：返回对象池分配的编号（pierce 为可额外命中数，crit 为是否暴击）
                 uint64_t spawn_projectile(const vec2& pos, const vec2& vel, float radius,
                         int damage, float life, bullet_owner owner, int pierce = 0,
