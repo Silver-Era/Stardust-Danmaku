@@ -12,8 +12,8 @@ using namespace Stardust_Barrage;
 
 //推进一个逻辑帧
 void Stardust_Barrage::advance_play_frame(World& world, Entity_Store& store,
-        Weapon_System& weapon, Wave_System& wave, Combat_System& combat, Hud_Notice& hud,
-        const vec2& move_dir, float dt)
+        Weapon_System& weapon, Wave_System& wave, Boss_System& boss, Combat_System& combat,
+        Progression_System& prog, Hud_Notice& hud, const vec2& move_dir, float dt)
 {
         //极端卡顿（切窗口、断点）时钳制步长
         if (dt > frame_step_max)
@@ -23,8 +23,9 @@ void Stardust_Barrage::advance_play_frame(World& world, Entity_Store& store,
         player& hero = store.hero();
 
         if (move_dir.length_sq() > 0.0f)
-                //移动速度取当前设置值（设置一改，下一帧脚步即变）
-                hero.pos += vec_normalize(move_dir) * (config::get().combat.player_speed * dt);
+                //移动速度 = 设置基础值 x 局内移速倍率（升级卡加成；设置一改下一帧即变）
+                hero.pos += vec_normalize(move_dir)
+                        * (config::get().combat.player_speed * hero.stats.speed_mul() * dt);
 
         //钳制在地图内（按半径内缩，保证本体不出界；地图以原点为中心，四边对称）
         float radius = hero.radius;
@@ -38,16 +39,19 @@ void Stardust_Barrage::advance_play_frame(World& world, Entity_Store& store,
         //注意：必须在波次投放之前调用，投放要按"本帧相机可见区"决定出生位置
         view::follow(hero.pos);
 
-        //----- <2> 位移与计时器推进（含精英弹幕发射、越界弹丸回收）-----
+        //----- <2> 位移与计时器推进（含精英弹幕发射、越界弹丸回收、掉落物吸附）-----
         store.advance(dt);
 
-        //----- <3> 波次投放 -----
+        //----- <3> 首领阶段推进与弹幕节拍 -----
+        boss.update(dt, store);
+
+        //----- <4> 波次投放（含首领档生成）-----
         wave.update(dt, store);
 
-        //----- <4> 武器出膛 -----
+        //----- <5> 武器出膛 -----
         weapon.update(store);
 
-        //----- <5> 空间索引重建 -----
+        //----- <6> 空间索引重建 -----
         world.frame_begin();
 
         for (enemy& foe : store.enemies())
@@ -64,9 +68,12 @@ void Stardust_Barrage::advance_play_frame(World& world, Entity_Store& store,
                 world.insert_projectile(static_cast<uint32_t>(shot.ID()), shot.pos);
         }
 
-        //----- <6> 战斗结算 -----
+        //----- <7> 战斗结算 -----
         combat.resolve(world, store);
 
-        //----- <7> 提示衰减 -----
+        //----- <8> 成长结算（吸收掉落 → 经验 → 升级 → 候选）-----
+        prog.update(store);
+
+        //----- <9> 提示衰减 -----
         hud.advance(dt);
 }

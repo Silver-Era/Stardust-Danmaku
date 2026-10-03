@@ -30,23 +30,25 @@ using namespace Stardust_Barrage;
 
 namespace
 {
-        //面板设计尺寸
-        constexpr float panel_width = 1000.0f;
-        constexpr float panel_height = 640.0f;
+        //面板设计尺寸（五组 21 项，三列布局；高度按最长列取）
+        constexpr float panel_width = 1240.0f;
+        constexpr float panel_height = 660.0f;
 
-        //两列横向位置与列宽（相对面板左上角）
+        //三列横向位置与列宽（相对面板左上角；滑条行总宽 = slider_offset + slider_width
+        //= 370，故最右列起点须 ≤ panel_width - 370，否则滑条会越出面板右缘）
         constexpr float column_left = 32.0f;
-        constexpr float column_right = 524.0f;
+        constexpr float column_mid = 448.0f;
+        constexpr float column_right = 862.0f;
 
         //两个分组的纵向位置（上下两段）
-        constexpr float group_first_y = 70.0f;
-        constexpr float group_second_y = 296.0f;
+        constexpr float group_first_y = 56.0f;
+        constexpr float group_second_y = 274.0f;
         //分组标题占的高度：标题下方紧接首行
         constexpr float group_header_height = 30.0f;
 
         //行高与行间距
-        constexpr float row_height = 34.0f;
-        constexpr float row_step = 44.0f;
+        constexpr float row_height = 30.0f;
+        constexpr float row_step = 40.0f;
 
         //滑条：标签占左侧，滑条居中，数值留在最右
         constexpr float slider_offset = 170.0f;
@@ -55,11 +57,11 @@ namespace
         constexpr float combo_width = 274.0f;
 
         //底部按钮与提示
-        constexpr float button_y = 548.0f;
+        constexpr float button_y = 578.0f;
         constexpr float button_height = 38.0f;
         constexpr float button_margin = 32.0f;
         constexpr float button_gap = 16.0f;
-        constexpr float hint_y = 602.0f;
+        constexpr float hint_y = 632.0f;
 
         //文字设计字号
         constexpr float title_text_size = 26.0f;
@@ -89,9 +91,16 @@ namespace
                         && left.render.hit_particle == right.render.hit_particle
                         && left.render.show_fps == right.render.show_fps
                         && left.render.terrain_detail == right.render.terrain_detail
+                        && left.render.damage_number == right.render.damage_number
+                        && left.render.fps_limit == right.render.fps_limit
                         && left.window.fullscreen == right.window.fullscreen
                         && left.window.resolution_index == right.window.resolution_index
-                        && left.window.view_zoom == right.window.view_zoom;
+                        && left.window.view_zoom == right.window.view_zoom
+                        && left.progression.xp_gain_mul == right.progression.xp_gain_mul
+                        && left.progression.xp_need_scale == right.progression.xp_need_scale
+                        && left.progression.pickup_radius_mul == right.progression.pickup_radius_mul
+                        && left.progression.boss_wave_interval
+                                == right.progression.boss_wave_interval;
         }
 }
 
@@ -203,7 +212,7 @@ settings_action Settings_Panel::draw(void)
         config::settings draft = before;
         settings_action action = settings_action::none;
 
-        //----- 左列上：难度 -----
+        //----- 第一列上：难度 -----
         group_header(column_left, group_first_y, text::settings_group_difficulty);
 
         slider_row(column_left, row_y(group_first_y, 0), text::settings_spawn_rate,
@@ -226,7 +235,7 @@ settings_action Settings_Panel::draw(void)
                 format("{}", draft.difficulty.enemy_cap));
         draft.difficulty.enemy_cap = static_cast<int>(enemy_cap_value + 0.5f);
 
-        //----- 左列下：渲染 -----
+        //----- 第一列下：渲染 -----
         group_header(column_left, group_second_y, text::settings_group_render);
 
         switch_row(column_left, row_y(group_second_y, 0), text::settings_screen_shake,
@@ -239,49 +248,83 @@ settings_action Settings_Panel::draw(void)
                 &draft.render.show_fps);
         switch_row(column_left, row_y(group_second_y, 4), text::settings_terrain_detail,
                 &draft.render.terrain_detail);
+        switch_row(column_left, row_y(group_second_y, 5), text::settings_damage_number,
+                &draft.render.damage_number);
 
-        //----- 右列上：战斗 -----
-        group_header(column_right, group_first_y, text::settings_group_combat);
+        //----- 第二列上：战斗 -----
+        group_header(column_mid, group_first_y, text::settings_group_combat);
 
-        slider_row(column_right, row_y(group_first_y, 0), text::settings_player_speed,
+        slider_row(column_mid, row_y(group_first_y, 0), text::settings_player_speed,
                 &draft.combat.player_speed, config::player_speed_min, config::player_speed_max,
                 format("{:.0f}", draft.combat.player_speed));
 
         //玩家生命是整数
         float player_hp_value = static_cast<float>(draft.combat.player_hp);
-        slider_row(column_right, row_y(group_first_y, 1), text::settings_player_hp, &player_hp_value,
+        slider_row(column_mid, row_y(group_first_y, 1), text::settings_player_hp, &player_hp_value,
                 static_cast<float>(config::player_hp_min), static_cast<float>(config::player_hp_max),
                 format("{}", draft.combat.player_hp));
         draft.combat.player_hp = static_cast<int>(player_hp_value + 0.5f);
 
-        slider_row(column_right, row_y(group_first_y, 2), text::settings_fire_interval,
+        slider_row(column_mid, row_y(group_first_y, 2), text::settings_fire_interval,
                 &draft.combat.weapon_cooldown, config::weapon_cooldown_min,
                 config::weapon_cooldown_max,
                 format("{:.2f}", draft.combat.weapon_cooldown));
 
         //单发伤害是整数
         float damage_value = static_cast<float>(draft.combat.weapon_damage);
-        slider_row(column_right, row_y(group_first_y, 3), text::settings_weapon_damage,
+        slider_row(column_mid, row_y(group_first_y, 3), text::settings_weapon_damage,
                 &damage_value, static_cast<float>(config::weapon_damage_min),
                 static_cast<float>(config::weapon_damage_max),
                 format("{}", draft.combat.weapon_damage));
         draft.combat.weapon_damage = static_cast<int>(damage_value + 0.5f);
 
-        //----- 右列下：窗口 -----
-        group_header(column_right, group_second_y, text::settings_group_window);
+        //----- 第二列下：窗口 -----
+        group_header(column_mid, group_second_y, text::settings_group_window);
 
-        switch_row(column_right, row_y(group_second_y, 0), text::settings_fullscreen,
+        switch_row(column_mid, row_y(group_second_y, 0), text::settings_fullscreen,
                 &draft.window.fullscreen);
 
         //分辨率：下拉框无 textLeft 参数，故标签另行绘制
-        ui_font::draw(text::settings_resolution, origin_x + column_right * s,
-                origin_y + (row_y(group_second_y, 1) + 7.0f) * s, row_text_size * s, color_group);
-        GuiComboBox(rect(column_right + slider_offset, row_y(group_second_y, 1), combo_width,
+        ui_font::draw(text::settings_resolution, origin_x + column_mid * s,
+                origin_y + (row_y(group_second_y, 1) + 6.0f) * s, row_text_size * s, color_group);
+        GuiComboBox(rect(column_mid + slider_offset, row_y(group_second_y, 1), combo_width,
                 row_height), text::resolution_join, &draft.window.resolution_index);
 
-        slider_row(column_right, row_y(group_second_y, 2), text::settings_view_zoom,
+        slider_row(column_mid, row_y(group_second_y, 2), text::settings_view_zoom,
                 &draft.window.view_zoom, config::view_zoom_min, config::view_zoom_max,
                 format("{:.2f}", draft.window.view_zoom));
+
+        //帧率上限是整数（每帧现取并交给 SetTargetFPS，改动下一帧即生效）
+        float fps_value = static_cast<float>(draft.render.fps_limit);
+        slider_row(column_mid, row_y(group_second_y, 3), text::settings_fps_limit, &fps_value,
+                static_cast<float>(config::fps_limit_min),
+                static_cast<float>(config::fps_limit_max),
+                format("{}", draft.render.fps_limit));
+        draft.render.fps_limit = static_cast<int>(fps_value + 0.5f);
+
+        //----- 第三列：成长 -----
+        group_header(column_right, group_first_y, text::settings_group_growth);
+
+        slider_row(column_right, row_y(group_first_y, 0), text::settings_xp_gain_mul,
+                &draft.progression.xp_gain_mul, config::xp_gain_mul_min, config::xp_gain_mul_max,
+                format("{:.2f}", draft.progression.xp_gain_mul));
+
+        slider_row(column_right, row_y(group_first_y, 1), text::settings_xp_need_scale,
+                &draft.progression.xp_need_scale, config::xp_need_scale_min,
+                config::xp_need_scale_max, format("{:.2f}", draft.progression.xp_need_scale));
+
+        slider_row(column_right, row_y(group_first_y, 2), text::settings_pickup_radius_mul,
+                &draft.progression.pickup_radius_mul, config::pickup_radius_mul_min,
+                config::pickup_radius_mul_max,
+                format("{:.2f}", draft.progression.pickup_radius_mul));
+
+        //首领间隔是整数（单位是难度档位）
+        float boss_interval_value = static_cast<float>(draft.progression.boss_wave_interval);
+        slider_row(column_right, row_y(group_first_y, 3), text::settings_boss_interval,
+                &boss_interval_value, static_cast<float>(config::boss_wave_interval_min),
+                static_cast<float>(config::boss_wave_interval_max),
+                format("{}", draft.progression.boss_wave_interval));
+        draft.progression.boss_wave_interval = static_cast<int>(boss_interval_value + 0.5f);
 
         //---------- 底部按钮（等宽平分）----------
         const float usable_width = panel_width - button_margin * 2.0f;

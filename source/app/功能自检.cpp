@@ -8,6 +8,8 @@
 #include "战斗系统.h"
 #include "武器.h"
 #include "波次系统.h"
+#include "Boss系统.h"
+#include "成长系统.h"
 #include "帧推进.h"
 #include "几何体.h"
 
@@ -24,6 +26,10 @@
 <6>quadtree_query     四叉树查询正确性专项（正查必中 + 反查不越界）
 <7>object_pool_reuse  对象池槽位复用专项（ID 复用 + 批量生灭无泄漏）
 <8>geometry_check    实体几何专项（竖直八面体网格规模 / 角点位置 / 面退化 / 变换）
+<9>drop_pickup       击杀掉落 → 吸附吸收 → 经验入账
+<10>progression     升级判定、候选生成与去重、连升累加语义
+<11>upgrade_apply   升级卡落地为局内修饰，且不污染设置中的基础值
+<12>boss_phase      首领按血量推进阶段、阶段事件发布、boss 击杀与掉落
 
 另含 soak::run：无头压测，见文件末尾
 */
@@ -520,6 +526,213 @@ namespace
 
                 return size_ok && corner_ok && face_ok && move_ok && circle_ok && guard_ok;
         }
+
+        //掉落拾取检查：击杀 → 掉落物入池 → 吸附吸收 → 经验入账
+        bool drop_pickup_check(void)
+        {
+                engine::Event_Broker broker;
+                Progression_System prog(broker);
+                Combat_System combat(broker);
+
+                World world;
+                Entity_Store store;
+
+                //第 1 帧：残血小兵被玩家弹击杀，战斗系统应在击杀点生成掉落物
+                world.frame_begin();
+
+                uint64_t foe_id = store.spawn_enemy({ 60.0f, 0.0f }, { 0.0f, 0.0f },
+                        enemy_kind::normal);
+                enemy* foe = store.enemy_at(foe_id);
+                if (foe == nullptr)
+                        return false;
+                foe->hp = 1;
+
+                uint64_t shot_id = store.spawn_projectile({ 60.0f, 0.0f }, { 0.0f, 0.0f },
+                        4.0f, 10, 1.0f, bullet_owner::player);
+                projectile* shot = store.projectile_at(shot_id);
+                if (shot == nullptr)
+                        return false;
+
+                world.insert_enemy(static_cast<uint32_t>(foe_id), foe->pos);
+                world.insert_projectile(static_cast<uint32_t>(shot_id), shot->pos);
+
+                combat.resolve(world, store);
+
+                //击杀应恰好掉落 normal_drop_count 颗
+                bool spawned_ok = (store.drop_alive() == setting::normal_drop_count);
+
+                //推进若干帧：掉落物对玩家吸附（实体层）并被吸收（成长系统）
+                int xp_before = store.hero().prog.xp;
+                for (int i = 0; i < 90 && store.drop_alive() > 0; i++)
+                {
+                        store.advance(1.0f / 60.0f);
+                        prog.update(store);
+                }
+
+                bool absorbed_ok = (store.drop_alive() == 0);
+                bool xp_ok = (store.hero().prog.xp > xp_before) || (store.hero().prog.level > 1);
+
+                return spawned_ok && absorbed_ok && xp_ok;
+        }
+
+        //升级检查：单级升级的候选生成、候选互不重复、连升多次的累加语义
+        bool progression_check(void)
+        {
+                engine::Event_Broker broker;
+
+                //---------- 恰好升 1 级 ----------
+                Progression_System prog(broker);
+                Entity_Store store;
+
+                progression& p = store.hero().prog;
+                p.xp_need = 6;
+                p.xp = 6;
+
+                prog.update(store);
+
+                bool one_ok = (p.level == 2) && (p.pending_picks == 1)
+                        && (prog.candidate_num() == candidate_count);
+
+                //候选必须互不重复（同一轮不应出现两张相同的卡）
+                bool distinct_ok = true;
+                for (int i = 0; i < prog.candidate_num(); i++)
+                {
+                        for (int j = i + 1; j < prog.candidate_num(); j++)
+                        {
+                                if (prog.candidate_card(i) == prog.candidate_card(j))
+                                        distinct_ok = false;
+                        }
+                }
+
+                //---------- 连升多级：升级次数累加而不丢弃 ----------
+                Progression_System prog_multi(broker);
+                Entity_Store store_multi;
+
+                progression& q = store_multi.hero().prog;
+                q.xp = 100000;
+
+                prog_multi.update(store_multi);
+
+                //待选次数必须等于"已升的级数"（自 1 级起，每升一级加一次）
+                bool multi_ok = (q.level >= 3) && (q.pending_picks == q.level - 1)
+                        && (q.level_up_total == q.level - 1);
+
+                return one_ok && distinct_ok && multi_ok;
+        }
+
+        //卡效果落地检查：应用候选卡改的是"局内修饰"，不得改动设置中的基础值
+        bool upgrade_apply_check(void)
+        {
+                engine::Event_Broker broker;
+                Progression_System prog(broker);
+                Entity_Store store;
+
+                progression& p = store.hero().prog;
+                p.xp_need = 6;
+                p.xp = 6;
+
+                prog.update(store);
+
+                if (prog.candidate_num() != candidate_count)
+                        return false;
+
+                //设置中的基础伤害在整个过程中不得被升级改动
+                int damage_before = config::get().combat.weapon_damage;
+
+                prog.apply_pick(0, store);
+
+                bool consumed_ok = (p.pending_picks == 0) && (prog.candidate_num() == 0);
+                bool setting_ok = (config::get().combat.weapon_damage == damage_before);
+
+                //应用后至少有一项局内修饰发生变化
+                const player_stats& s = store.hero().stats;
+                bool modified = (s.damage_mul_add > 0.0f) || (s.fire_rate_mul_add > 0.0f)
+                        || (s.speed_mul_add > 0.0f) || (s.max_hp_add > 0)
+                        || (s.bullet_count_add > 0) || (s.pierce_add > 0)
+                        || (s.crit_chance > 0.0f) || (s.crit_mul_add > 0.0f)
+                        || (s.pickup_radius_mul_add > 0.0f) || (s.xp_gain_mul_add > 0.0f);
+
+                return consumed_ok && setting_ok && modified;
+        }
+
+        //首领检查：阶段按血量推进、阶段事件发布、击杀事件带 boss 类型
+        bool boss_phase_check(void)
+        {
+                engine::Event_Broker broker;
+                Boss_System boss_sys(broker);
+                Combat_Stats stats(broker);
+                Score_Board score_board(broker);
+                Combat_System combat(broker);
+
+                Entity_Store store;
+
+                //造一只满血首领（站桩：速度为零）
+                uint64_t boss_id = store.spawn_enemy({ 300.0f, 0.0f }, { 0.0f, 0.0f },
+                        enemy_kind::boss);
+                enemy* boss = store.enemy_at(boss_id);
+                if (boss == nullptr || !store.boss_present())
+                        return false;
+
+                //满血时应处于阶段 0
+                bool spawn_ok = (boss->phase == 0);
+
+                //压到六成血 → 阶段 1，且统计侧记录到阶段事件（内部存 phase+1）
+                boss->hp = setting::boss_hp * 60 / 100;
+                boss_sys.update(1.0f / 60.0f, store);
+                bool phase1_ok = (boss->phase == 1) && (stats.boss_phase() == 2);
+
+                //压到两成血 → 阶段 2
+                boss->hp = setting::boss_hp * 20 / 100;
+                boss_sys.update(1.0f / 60.0f, store);
+                bool phase2_ok = (boss->phase == 2) && (stats.boss_phase() == 3);
+
+                //阶段弹幕应已生成（每阶段切换会立即发一轮）
+                bool barrage_ok = (store.projectile_alive() > 0);
+
+                //以一发高伤玩家弹击杀首领：死亡事件应带 boss 类型并计分
+                World world;
+                world.frame_begin();
+
+                uint64_t shot_id = store.spawn_projectile(boss->pos, { 0.0f, 0.0f }, 4.0f,
+                        999999, 1.0f, bullet_owner::player);
+                projectile* shot = store.projectile_at(shot_id);
+                if (shot == nullptr)
+                        return false;
+
+                world.insert_enemy(static_cast<uint32_t>(boss_id), boss->pos);
+                world.insert_projectile(static_cast<uint32_t>(shot_id), shot->pos);
+
+                combat.resolve(world, store);
+
+                bool kill_ok = !store.boss_present() && (score_board.boss_killed() == 1)
+                        && (store.drop_alive() > 0);
+
+                //---------- 首领档调度：推进到默认间隔档位，波次系统应自行生成一只首领 ----------
+                engine::Event_Broker wave_broker;
+                Wave_System wave(wave_broker);
+                Entity_Store wave_store;
+
+                int interval = config::get().progression.boss_wave_interval;
+                if (interval < 1)
+                        interval = 1;
+
+                //推进到第 interval 档再多给半秒，确保跨过该档
+                float need = setting::spawn_rate_period * static_cast<float>(interval) + 0.5f;
+                int steps = static_cast<int>(need * 60.0f);
+
+                bool scheduled = false;
+                for (int i = 0; i < steps; i++)
+                {
+                        wave.update(1.0f / 60.0f, wave_store);
+                        if (wave_store.boss_present())
+                        {
+                                scheduled = true;
+                                break;
+                        }
+                }
+
+                return spawn_ok && phase1_ok && phase2_ok && barrage_ok && kill_ok && scheduled;
+        }
 }
 
 //运行全部检查
@@ -542,7 +755,11 @@ int Stardust_Barrage::self_test::run(void)
                 { "wave", wave_check },
                 { "quadtree_query", quadtree_check },
                 { "object_pool_reuse", object_pool_reuse_check },
-                { "geometry_check", geometry_check }
+                { "geometry_check", geometry_check },
+                { "drop_pickup", drop_pickup_check },
+                { "progression", progression_check },
+                { "upgrade_apply", upgrade_apply_check },
+                { "boss_phase", boss_phase_check }
         };
 
         cout << "[self-test] start\n";
@@ -584,7 +801,9 @@ int Stardust_Barrage::soak::run(int seconds)
         Entity_Store store;
         Weapon_System weapon(broker);
         Wave_System wave(broker);
+        Boss_System boss(broker);
         Combat_System combat(broker);
+        Progression_System prog(broker);
 
         //固定步长：压测不依赖真实帧率（随机种子为引擎自动种子，故各轮数值略有差异）
         constexpr float dt = 1.0f / 60.0f;
@@ -616,13 +835,16 @@ int Stardust_Barrage::soak::run(int seconds)
                         store.reset();
                         weapon.reset();
                         wave.reset();
+                        boss.reset();
+                        prog.reset();
                         score_board.reset();
                         stats.reset();
                         hud.clear();
                         restart_num++;
                 }
 
-                advance_play_frame(world, store, weapon, wave, combat, hud, scripted_dir(), dt);
+                advance_play_frame(world, store, weapon, wave, boss, combat, prog, hud,
+                        scripted_dir(), dt);
 
                 elapsed += dt;
 

@@ -74,6 +74,8 @@ namespace Stardust_Barrage
                 int normal_killed(void) const;
                 //精英击杀数
                 int elite_killed(void) const;
+                //首领击杀数
+                int boss_killed(void) const;
                 //复位
                 void reset(void);
 
@@ -87,6 +89,8 @@ namespace Stardust_Barrage
                 int normal_kill_num = 0;
                 //精英击杀数
                 int elite_kill_num = 0;
+                //首领击杀数
+                int boss_kill_num = 0;
 
                 //事件节点（必须最后声明：其构造会捕获 this 并注册回调）
                 Event_Node node;
@@ -111,6 +115,10 @@ namespace Stardust_Barrage
                 int kill_count(void) const;
                 //当前波次
                 int wave(void) const;
+                //累计升级次数
+                int level_up_count(void) const;
+                //最近一次首领阶段（0 表示尚未有首领进入阶段切换）
+                int boss_phase(void) const;
                 //复位
                 void reset(void);
 
@@ -126,6 +134,10 @@ namespace Stardust_Barrage
                 int kills = 0;
                 //当前波次
                 int wave_num = 0;
+                //累计升级次数
+                int level_ups = 0;
+                //最近一次首领阶段
+                int boss_phase_num = 0;
 
                 //事件节点（最后声明）
                 Event_Node node;

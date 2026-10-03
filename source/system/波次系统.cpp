@@ -40,10 +40,24 @@ void Wave_System::update(float dt, Entity_Store& store)
                 }
         }
 
+        //---------- 首领档调度 ----------
+        //本档为首领档、当前无首领在场、且本档尚未生成过 → 生成一只。
+        //"无首领在场"这一条同时避免了下一档到来时前一只还活着而出现双首领
+        if (boss_wave(wave_num) && !store.boss_present() && boss_wave_done != wave_num)
+        {
+                spawn_boss(store);
+                boss_wave_done = wave_num;
+        }
+
         //同屏敌人已达上限则暂停投放（保护性能，不改变难度进度）
         //上限取自设置，故设置界面一调，下一帧的投放判定即随之改变
         if (store.enemy_alive() >= config::get().difficulty.enemy_cap)
                 return;
+
+        //投放速率：首领在场期间按缩放比例压低杂兵压力，让玩家能专注破 Boss
+        float rate = spawn_rate();
+        if (store.boss_present())
+                rate *= setting::boss_spawn_rate_scale;
 
         //投放计时推进
         timer -= dt;
@@ -54,7 +68,7 @@ void Wave_System::update(float dt, Entity_Store& store)
 
         //投放一只并把计时重置为一个投放间隔
         spawn_one(store);
-        timer = 1.0f / spawn_rate();
+        timer = 1.0f / rate;
 }
 
 //当前波次
@@ -96,6 +110,54 @@ void Wave_System::reset(void)
         timer = 0.0f;
         wave_num = 1;
         spawn_num = 0;
+        boss_wave_done = 0;
+}
+
+//是否为首领档
+bool Wave_System::boss_wave(int wave) const
+{
+        //间隔取设置值（设置界面可调，改动下一档即生效）
+        int interval = config::get().progression.boss_wave_interval;
+        if (interval < 1)
+                interval = 1;
+
+        return (wave % interval) == 0;
+}
+
+//生成一只首领
+void Wave_System::spawn_boss(Entity_Store& store)
+{
+        //出场位置：玩家四周随机方向、固定距离处
+        float deg = static_cast<float>(rng(0, 359));
+        float rad = deg * (std::numbers::pi_v<float> / 180.0f);
+        vec2 dir{ cos(rad), sin(rad) };
+
+        vec2 pos = store.hero().pos + dir * setting::boss_spawn_distance;
+
+        //夹进地图（按首领半径内缩，避免半个身子在地图外）
+        float limit_x = setting::map_half_width - setting::boss_radius;
+        float limit_y = setting::map_half_height - setting::boss_radius;
+        pos.x = clamp(pos.x, -limit_x, limit_x);
+        pos.y = clamp(pos.y, -limit_y, limit_y);
+
+        //站桩：速度传零，Entity_Store::advance 每帧按速度标量重算方向，故恒不移动
+        uint64_t id = store.spawn_enemy(pos, { 0.0f, 0.0f }, enemy_kind::boss);
+        if (id == 0)
+                return;
+
+        //发布出场事件（载荷血量，供表现层做入场冲击与血条初始化）
+        shared_ptr<engine::Event> evt = node.build_event(event_category_combat,
+                event_tag_boss_spawn);
+        if (evt == nullptr)
+                return;
+
+        evt->config["hp"] = setting::boss_hp;
+        evt->config["max_hp"] = setting::boss_hp;
+        //出场位置一并下发：表现层据此做出场冲击与震动（表现层不认识实体）
+        evt->config["pos_x"] = pos.x;
+        evt->config["pos_y"] = pos.y;
+
+        node.send(evt);
 }
 
 //投放一只敌人

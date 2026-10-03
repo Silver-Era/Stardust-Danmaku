@@ -49,6 +49,10 @@ namespace Stardust_Barrage
         private:
                 //投放一只敌人（位置取"当前可视区"外随机边缘，并夹进地图范围）
                 void spawn_one(Entity_Store& store);
+                //生成一只首领（位置取玩家四周固定距离处，并夹进地图范围）
+                void spawn_boss(Entity_Store& store);
+                //是否为首领档（每 boss_wave_interval 档出现一只）
+                bool boss_wave(int wave) const;
 
                 //事件节点
                 Event_Node node;
@@ -62,6 +66,8 @@ namespace Stardust_Barrage
                 int wave_num = 1;
                 //本局累计投放数
                 int spawn_num = 0;
+                //已生成过首领的档位（避免同档重复生成；0 表示尚未生成过）
+                int boss_wave_done = 0;
         };
 }
 

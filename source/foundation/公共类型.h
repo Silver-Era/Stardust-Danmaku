@@ -138,7 +138,20 @@ namespace Stardust_Barrage
                 //小兵
                 normal,
                 //精英（周期释放环形弹幕）
-                elite
+                elite,
+                //首领（三阶段弹幕，见 Boss 系统）
+                boss
+        };
+
+        //掉落物档位（按掉落来源分档，决定经验值基档与呈现尺寸）
+        enum class drop_kind
+        {
+                //小兵掉落（小经验）
+                small,
+                //精英掉落（中经验）
+                medium,
+                //首领掉落（大经验）
+                large
         };
 
         //游戏阶段
@@ -159,6 +172,8 @@ namespace Stardust_Barrage
 
         //事件大类
         inline constexpr const char* event_category_combat = "Combat";
+        //成长事件大类（升级、拾取）
+        inline constexpr const char* event_category_progression = "Progression";
         //配置事件大类（引擎 Config_Loader 固定在 "Config" 下派发）
         inline constexpr const char* event_category_config = "Config";
 
@@ -172,6 +187,15 @@ namespace Stardust_Barrage
         inline constexpr const char* event_tag_hurt = "Hurt";
         //玩家出膛事件标签（载荷：pos_x / pos_y / aim_x / aim_y；表现层据此生成枪口迸发）
         inline constexpr const char* event_tag_fire = "Fire";
+
+        //升级事件标签（载荷：level / level_up_total；表现层据此放升级光环）
+        inline constexpr const char* event_tag_level_up = "LevelUp";
+        //拾取事件标签（载荷：xp / total；保留给后续表现扩展）
+        inline constexpr const char* event_tag_pickup = "Pickup";
+        //首领出场事件标签（载荷：hp / max_hp；表现层据此做出场冲击）
+        inline constexpr const char* event_tag_boss_spawn = "BossSpawn";
+        //首领阶段切换事件标签（载荷：phase / hp_ratio；表现层据此做阶段扩散环）
+        inline constexpr const char* event_tag_boss_phase = "BossPhase";
 
         //配置装载事件标签（载荷：即配置文件 JSON 本体）
         inline constexpr const char* event_tag_load = "Load";

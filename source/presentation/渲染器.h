@@ -44,6 +44,10 @@ namespace Stardust_Barrage
                 vector<enemy>* enemies = nullptr;
                 //投射物容器（同上）
                 vector<projectile>* projectiles = nullptr;
+                //掉落物容器（同上）
+                vector<drop>* drops = nullptr;
+                //当前首领（无则 nullptr；供顶部血条使用）
+                const enemy* boss = nullptr;
                 //界面提示列表
                 const vector<Hud_Notice::notice>* notices = nullptr;
                 //总得分
@@ -52,6 +56,11 @@ namespace Stardust_Barrage
                 int wave = 1;
                 //累计击杀
                 int kills = 0;
+                //当前等级
+                int level = 1;
+                //当前经验与升到下一级所需经验
+                int xp = 0;
+                int xp_need = 0;
         };
 
         //渲染器
@@ -79,7 +88,12 @@ namespace Stardust_Barrage
                 void draw_enemies(vector<enemy>& list) const;
                 //绘制投射物本体（光晕与拖尾由特效模块负责）
                 void draw_projectiles(vector<projectile>& list) const;
-                //绘制 HUD（得分 / 波次 / 击杀 / 生命条 / 帧率）
+                //绘制掉落物（经验晶粒：菱形八面体 + 上下浮动 + 自转）
+                void draw_drops(vector<drop>& list) const;
+                //绘制首领本体（三层嵌套核心 + 外环晶棱 + 悬浮环带 + 双角）
+                void draw_boss_foe(Vector2 center, float radius, float body_h, bool detail,
+                        float now) const;
+                //绘制 HUD（得分 / 波次 / 击杀 / 等级 / 生命条 / 首领血条 / 帧率）
                 void draw_hud(const frame_view& view) const;
                 //绘制滚动提示
                 void draw_notices(const frame_view& view) const;
@@ -87,6 +101,8 @@ namespace Stardust_Barrage
                 //玩家竖直八面体网格（纵长比取自常量表"十三、实体几何呈现"）
                 //网格只与纵长比有关，构造时构建一次，之后逐帧复用
                 octahedron hero_octa;
+                //掉落物菱形八面体网格（纵长比取自常量表同组）
+                octahedron drop_octa;
 
                 //地表图层（草地 / 河道 / 草丛与花朵 / 河岸碎石）
                 Terrain terrain;

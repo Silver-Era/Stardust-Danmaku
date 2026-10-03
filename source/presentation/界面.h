@@ -45,7 +45,7 @@ namespace Stardust_Barrage
                 //绘制主菜单
                 void draw_menu(void) const;
                 //绘制结算画面（叠加在冻结的游玩画面之上）
-                void draw_over(int score, int wave, int kills) const;
+                void draw_over(int score, int wave, int kills, int level, int boss_kills) const;
 
         private:
                 //当前阶段

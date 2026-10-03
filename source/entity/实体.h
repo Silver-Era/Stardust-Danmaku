@@ -5,6 +5,7 @@
 #include "../foundation/公共类型.h"
 #include "../foundation/常量表.h"
 #include "../foundation/设置数据.h"
+#include "成长.h"
 
 /*
 实体
@@ -47,6 +48,10 @@ namespace Stardust_Barrage
                 float fire_timer = 0.0f;
                 //瞄准方向（单位向量，无目标时保持上一次朝向）
                 vec2 aim{ 1.0f, 0.0f };
+                //局内属性修饰（升级卡累加；基础值仍取设置，二者分离）
+                player_stats stats{};
+                //等级与经验
+                progression prog{};
                 //存活标记
                 bool alive = true;
         };
@@ -64,12 +69,20 @@ namespace Stardust_Barrage
                 float radius = setting::normal_radius;
                 //当前生命
                 int hp = setting::normal_hp;
+                //生命上限（Boss 血条与阶段划分据此按比例计算）
+                int max_hp = setting::normal_hp;
                 //接触伤害
                 int contact_damage = setting::normal_contact_damage;
                 //类型
                 enemy_kind kind = enemy_kind::normal;
                 //精英弹幕冷却剩余时间（秒，仅精英使用）
                 float fire_timer = setting::elite_fire_interval;
+                //首领阶段号（0 起，仅首领使用；数值数据，阶段推进规则在 Boss 系统）
+                int phase = 0;
+                //首领弹幕节拍剩余时间（秒，仅首领使用）
+                float pattern_timer = 0.0f;
+                //首领弹幕螺旋累积角（弧度，仅首领使用；纯弹道参数，非规则）
+                float spiral_angle = 0.0f;
                 //受击闪白剩余时间（秒，纯表现）
                 float flash = 0.0f;
         };
@@ -89,11 +102,38 @@ namespace Stardust_Barrage
                 float life = 1.0f;
                 //归属方
                 bullet_owner owner = bullet_owner::player;
+                //剩余穿透次数（可额外命中的敌人数；0 表示命中即消耗）
+                int pierce = 0;
+                //本发是否暴击（生成时掷定，表现层据此放大伤害数字）
+                bool crit = false;
+                //已命中过的敌人编号（穿透弹不得对同一敌人重复结算）
+                uint64_t hit_ids[setting::weapon_hit_cap] = {};
+                //已命中记录数
+                int hit_num = 0;
+        };
+
+        //掉落物（经验拾取物）
+        struct drop : public engine::Object
+        {
+                //位置
+                vec2 pos{};
+                //速度（像素/秒）：出场时向外抛散，进入吸附范围后改为朝玩家
+                vec2 vel{};
+                //半径
+                float radius = setting::drop_radius;
+                //经验值
+                int value = setting::normal_drop_value;
+                //档位（决定呈现尺寸与颜色）
+                drop_kind kind = drop_kind::small;
+                //剩余存活时间（秒）
+                float life = setting::drop_life;
+                //自转角（弧度，纯呈现）
+                float spin = 0.0f;
         };
 
         //========================================================================
         // 二、实体库
-        //    持有三个容器（玩家 + 敌人池 + 投射物池），对外提供生灭与遍历
+        //    持有四个容器（玩家 + 敌人池 + 投射物池 + 掉落物池），对外提供生灭与遍历
         //========================================================================
 
         //实体库
@@ -108,31 +148,40 @@ namespace Stardust_Barrage
 
                 //生成敌人：返回对象池分配的编号
                 uint64_t spawn_enemy(const vec2& pos, const vec2& vel, enemy_kind kind);
-                //生成投射物：返回对象池分配的编号
+                //生成投射物：返回对象池分配的编号（pierce 为可额外命中数，crit 为是否暴击）
                 uint64_t spawn_projectile(const vec2& pos, const vec2& vel, float radius,
-                        int damage, float life, bullet_owner owner);
+                        int damage, float life, bullet_owner owner, int pierce = 0,
+                        bool crit = false);
+                //生成掉落物：返回对象池分配的编号
+                uint64_t spawn_drop(const vec2& pos, const vec2& vel, int value, drop_kind kind);
 
                 //卸载敌人（编号不存在时安全忽略）
                 void unload_enemy(uint64_t id);
                 //卸载投射物
                 void unload_projectile(uint64_t id);
+                //卸载掉落物
+                void unload_drop(uint64_t id);
 
                 //按编号取敌人（不存在返回 nullptr）
                 enemy* enemy_at(uint64_t id);
                 //按编号取投射物（不存在返回 nullptr）
                 projectile* projectile_at(uint64_t id);
+                //按编号取掉落物（不存在返回 nullptr）
+                drop* drop_at(uint64_t id);
 
                 //敌人容器（只读遍历用；不得对其增删排序）
                 vector<enemy>& enemies(void);
                 //投射物容器
                 vector<projectile>& projectiles(void);
+                //掉落物容器
+                vector<drop>& drops(void);
 
                 //玩家
                 player& hero(void);
                 //玩家（只读）
                 const player& hero(void) const;
 
-                //运动推进：位移、存活时间衰减、越界回收
+                //运动推进：位移、存活时间衰减、越界回收、掉落物吸附
                 void advance(float dt);
 
                 //索敌：返回距 from 最近且在 max_dist 内的敌人方向（未命中返回 false）
@@ -142,12 +191,19 @@ namespace Stardust_Barrage
                 int enemy_alive(void) const;
                 //有效投射物数量
                 int projectile_alive(void) const;
+                //有效掉落物数量
+                int drop_alive(void) const;
+
+                //是否有首领在场（波次降速与 Boss 血条据此判定）
+                bool boss_present(void) const;
 
         private:
                 //敌人池
                 engine::Object_Pool<enemy> enemy_pool;
                 //投射物池
                 engine::Object_Pool<projectile> projectile_pool;
+                //掉落物池
+                engine::Object_Pool<drop> drop_pool;
                 //随机数生成器（引擎层 PCG32，按整数类型取随机数；供精英弹幕起始角扰动使用）
                 engine::Random_Generator<int64_t> rng;
                 //玩家
@@ -156,6 +212,10 @@ namespace Stardust_Barrage
                 int enemy_alive_num = 0;
                 //有效投射物计数
                 int projectile_alive_num = 0;
+                //有效掉落物计数
+                int drop_alive_num = 0;
+                //在场首领计数（Boss 为站桩单只，正常取值为 0 或 1）
+                int boss_alive_num = 0;
         };
 }
 

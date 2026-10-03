@@ -118,6 +118,10 @@ namespace Stardust_Barrage::config
                                 out.render.show_fps = group.value("show_fps", out.render.show_fps);
                                 out.render.terrain_detail = group.value("terrain_detail",
                                         out.render.terrain_detail);
+                                out.render.damage_number = group.value("damage_number",
+                                        out.render.damage_number);
+                                out.render.fps_limit = group.value("fps_limit",
+                                        out.render.fps_limit);
                         }
 
                         //窗口组
@@ -129,6 +133,20 @@ namespace Stardust_Barrage::config
                                 out.window.resolution_index = group.value("resolution_index",
                                         out.window.resolution_index);
                                 out.window.view_zoom = group.value("view_zoom", out.window.view_zoom);
+                        }
+
+                        //成长组
+                        if (source.contains("progression") && source["progression"].is_object())
+                        {
+                                const nlohmann::json& group = source["progression"];
+                                out.progression.xp_gain_mul = group.value("xp_gain_mul",
+                                        out.progression.xp_gain_mul);
+                                out.progression.xp_need_scale = group.value("xp_need_scale",
+                                        out.progression.xp_need_scale);
+                                out.progression.pickup_radius_mul = group.value("pickup_radius_mul",
+                                        out.progression.pickup_radius_mul);
+                                out.progression.boss_wave_interval = group.value("boss_wave_interval",
+                                        out.progression.boss_wave_interval);
                         }
 
                         return out;
@@ -158,13 +176,22 @@ namespace Stardust_Barrage::config
                                 { "bullet_trail", value.render.bullet_trail },
                                 { "hit_particle", value.render.hit_particle },
                                 { "show_fps", value.render.show_fps },
-                                { "terrain_detail", value.render.terrain_detail }
+                                { "terrain_detail", value.render.terrain_detail },
+                                { "damage_number", value.render.damage_number },
+                                { "fps_limit", value.render.fps_limit }
                         };
 
                         out["window"] = {
                                 { "fullscreen", value.window.fullscreen },
                                 { "resolution_index", value.window.resolution_index },
                                 { "view_zoom", value.window.view_zoom }
+                        };
+
+                        out["progression"] = {
+                                { "xp_gain_mul", value.progression.xp_gain_mul },
+                                { "xp_need_scale", value.progression.xp_need_scale },
+                                { "pickup_radius_mul", value.progression.pickup_radius_mul },
+                                { "boss_wave_interval", value.progression.boss_wave_interval }
                         };
 
                         return out;

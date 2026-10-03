@@ -15,6 +15,58 @@
 
 using namespace Stardust_Barrage;
 
+namespace
+{
+        //敌人类型 → 事件载荷字符串（订阅者据此分支）
+        const char* kind_name(enemy_kind kind)
+        {
+                switch (kind)
+                {
+                case enemy_kind::boss:
+                        return "boss";
+                case enemy_kind::elite:
+                        return "elite";
+                default:
+                        return "normal";
+                }
+        }
+
+        //敌人类型 → 击杀得分
+        int kind_score(enemy_kind kind)
+        {
+                switch (kind)
+                {
+                case enemy_kind::boss:
+                        return setting::boss_score;
+                case enemy_kind::elite:
+                        return setting::elite_score;
+                default:
+                        return setting::normal_score;
+                }
+        }
+
+        //本发是否已命中过该敌人（穿透弹据此避免对同一敌人重复结算）
+        bool projectile_hit_before(const projectile& shot, uint32_t id)
+        {
+                for (int i = 0; i < shot.hit_num; i++)
+                {
+                        if (shot.hit_ids[i] == id)
+                                return true;
+                }
+                return false;
+        }
+
+        //记录一次命中（容量由 weapon_hit_cap 与穿透上限共同约束，超出即不再记录）
+        void projectile_record_hit(projectile& shot, uint32_t id)
+        {
+                if (shot.hit_num >= setting::weapon_hit_cap)
+                        return;
+
+                shot.hit_ids[shot.hit_num] = id;
+                shot.hit_num++;
+        }
+}
+
 //接入事件总线
 Combat_System::Combat_System(engine::Event_Broker& broker)
         : node(broker, "Combat_System", vector<engine::Event>{}, nullptr)
@@ -59,11 +111,14 @@ void Combat_System::bullet_to_enemy(World& world, Entity_Store& store)
                 vector<shared_ptr<engine::Tree_Chunk_Data<chunk_entities>>> chunks;
                 world.query_range(shot.pos, shot.radius + setting::elite_radius, chunks);
 
-                //命中目标编号（0 为非法哨兵，表示尚未命中）
-                uint64_t hit_id = 0;
+                //本发是否已在本次结算中被消耗（非穿透命中即消耗）
+                bool consumed = false;
 
                 for (const shared_ptr<engine::Tree_Chunk_Data<chunk_entities>>& chunk : chunks)
                 {
+                        if (consumed)
+                                break;
+
                         if (chunk == nullptr || chunk->ptr_data == nullptr)
                                 continue;
 
@@ -73,8 +128,15 @@ void Combat_System::bullet_to_enemy(World& world, Entity_Store& store)
 
                         for (uint32_t id : chunk->ptr_data->enemies)
                         {
+                                if (consumed)
+                                        break;
+
                                 enemy* target = store.enemy_at(id);
                                 if (target == nullptr)
+                                        continue;
+
+                                //已命中过的敌人跳过：穿透弹不得对同一敌人重复结算
+                                if (projectile_hit_before(shot, id))
                                         continue;
 
                                 //窄相：圆-圆相交（比较距离平方，免开方）
@@ -84,47 +146,43 @@ void Combat_System::bullet_to_enemy(World& world, Entity_Store& store)
                                 if (diff.length_sq() > reach * reach)
                                         continue;
 
-                                hit_id = id;
-                                break;
-                        }
+                                //结算伤害与受击闪白
+                                target->hp -= shot.damage;
+                                target->flash = 0.12f;
 
-                        //已命中则无需继续搜索其余区块
-                        if (hit_id != 0)
-                                break;
+                                //记录命中（穿透弹据此跳过同一敌人）
+                                projectile_record_hit(shot, id);
+
+                                //发布命中事件（携带命中点与是否暴击，表现层据此生成火花与伤害数字）
+                                publish_hit(id, target->kind, shot.damage, target->pos, shot.crit);
+
+                                //生命归零：先取撤离所需数据，再回收敌人，最后发布击杀事件并生成掉落
+                                if (target->hp <= 0)
+                                {
+                                        enemy_kind kind = target->kind;
+                                        int gain = kind_score(kind);
+                                        vec2 death_pos = target->pos;
+
+                                        store.unload_enemy(id);
+                                        publish_death(id, kind, gain, death_pos);
+
+                                        //掉落物在死亡点生成：本模块只负责"生成"，吸收由成长系统裁决
+                                        spawn_drops(store, kind, death_pos);
+                                }
+
+                                //穿透余量：仍有穿透则继续飞行，否则本发消耗
+                                if (shot.pierce > 0)
+                                        shot.pierce--;
+                                else
+                                {
+                                        store.unload_projectile(shot.ID());
+                                        consumed = true;
+                                }
+                        }
                 }
 
                 //清空本次查询的区块句柄（shared_ptr，容器清空即释放）
                 World::release_chunks(chunks);
-
-                //未命中：弹丸继续飞行
-                if (hit_id == 0)
-                        continue;
-
-                enemy* target = store.enemy_at(hit_id);
-                if (target == nullptr)
-                        continue;
-
-                //结算伤害与受击闪白
-                target->hp -= shot.damage;
-                target->flash = 0.12f;
-
-                //发布命中事件（携带命中点，表现层据此在原地生成火花）
-                publish_hit(hit_id, target->kind, shot.damage, target->pos);
-
-                //玩家弹命中即消耗（先取伤害，卸载后不再访问该弹）
-                store.unload_projectile(shot.ID());
-
-                //生命归零：先取撤离所需数据，再回收敌人，最后发布击杀事件
-                if (target->hp <= 0)
-                {
-                        enemy_kind kind = target->kind;
-                        int gain = (kind == enemy_kind::elite) ? setting::elite_score
-                                : setting::normal_score;
-                        vec2 death_pos = target->pos;
-
-                        store.unload_enemy(hit_id);
-                        publish_death(hit_id, kind, gain, death_pos);
-                }
         }
 }
 
@@ -202,7 +260,8 @@ void Combat_System::harm_to_player(Entity_Store& store)
 }
 
 //发布命中事件
-void Combat_System::publish_hit(uint64_t target, enemy_kind kind, int damage, const vec2& pos)
+void Combat_System::publish_hit(uint64_t target, enemy_kind kind, int damage, const vec2& pos,
+        bool crit)
 {
         shared_ptr<engine::Event> evt = node.build_event(event_category_combat, event_tag_hit);
 
@@ -211,8 +270,9 @@ void Combat_System::publish_hit(uint64_t target, enemy_kind kind, int damage, co
                 return;
 
         evt->config["target"] = target;
-        evt->config["target_kind"] = (kind == enemy_kind::elite) ? "elite" : "normal";
+        evt->config["target_kind"] = kind_name(kind);
         evt->config["damage"] = damage;
+        evt->config["crit"] = crit ? 1 : 0;
         evt->config["pos_x"] = pos.x;
         evt->config["pos_y"] = pos.y;
 
@@ -227,12 +287,48 @@ void Combat_System::publish_death(uint64_t target, enemy_kind kind, int score, c
                 return;
 
         evt->config["target"] = target;
-        evt->config["target_kind"] = (kind == enemy_kind::elite) ? "elite" : "normal";
+        evt->config["target_kind"] = kind_name(kind);
         evt->config["score"] = score;
         evt->config["pos_x"] = pos.x;
         evt->config["pos_y"] = pos.y;
 
         node.send(evt);
+}
+
+//击杀掉落
+void Combat_System::spawn_drops(Entity_Store& store, enemy_kind kind, const vec2& pos)
+{
+        //按类型取掉落数量、单颗经验与档位
+        int count = setting::normal_drop_count;
+        int value = setting::normal_drop_value;
+        drop_kind dk = drop_kind::small;
+
+        if (kind == enemy_kind::elite)
+        {
+                count = setting::elite_drop_count;
+                value = setting::elite_drop_value;
+                dk = drop_kind::medium;
+        }
+        else if (kind == enemy_kind::boss)
+        {
+                count = setting::boss_drop_count;
+                value = setting::boss_drop_value;
+                dk = drop_kind::large;
+        }
+
+        //同一次掉落的多颗按圆周均匀铺开并向外抛散，避免全部重叠成一颗
+        for (int i = 0; i < count; i++)
+        {
+                float deg = 360.0f * static_cast<float>(i) / static_cast<float>(count);
+                float rad = deg * (std::numbers::pi_v<float> / 180.0f);
+                vec2 dir{ cos(rad), sin(rad) };
+
+                //位置沿圆周铺开，速度沿同方向抛出（随后由实体层阻尼或吸附接管）
+                vec2 drop_pos = pos + dir * setting::drop_scatter_radius;
+                vec2 drop_vel = dir * setting::drop_spawn_speed;
+
+                store.spawn_drop(drop_pos, drop_vel, value, dk);
+        }
 }
 
 //发布玩家受击事件

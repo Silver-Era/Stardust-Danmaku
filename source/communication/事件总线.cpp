@@ -117,12 +117,19 @@ namespace Stardust_Barrage
                 return elite_kill_num;
         }
 
+        //首领击杀数
+        int Score_Board::boss_killed(void) const
+        {
+                return boss_kill_num;
+        }
+
         //复位
         void Score_Board::reset(void)
         {
                 score_num = 0;
                 normal_kill_num = 0;
                 elite_kill_num = 0;
+                boss_kill_num = 0;
         }
 
         //事件处理
@@ -138,8 +145,11 @@ namespace Stardust_Barrage
                         score_num += evt->config.value("score", 0);
 
                         //载荷未标注类型时按小兵处理
-                        if (evt->config.value("target_kind", string("normal")) == "elite")
+                        string kind = evt->config.value("target_kind", string("normal"));
+                        if (kind == "elite")
                                 elite_kill_num++;
+                        else if (kind == "boss")
+                                boss_kill_num++;
                         else
                                 normal_kill_num++;
                 }
@@ -154,10 +164,12 @@ namespace Stardust_Barrage
                 : node(broker, "Combat_Stats",
                         { engine::Event("", "", event_category_combat, event_tag_hit),
                           engine::Event("", "", event_category_combat, event_tag_death),
-                          engine::Event("", "", event_category_combat, event_tag_wave) },
+                          engine::Event("", "", event_category_combat, event_tag_wave),
+                          engine::Event("", "", event_category_combat, event_tag_boss_phase),
+                          engine::Event("", "", event_category_progression, event_tag_level_up) },
                         [this](shared_ptr<engine::Event> evt) { on_event(evt); })
         {
-                //订阅命中、死亡、波次三类事件
+                //订阅命中、死亡、波次、首领阶段、升级五类事件
         }
 
         //累计命中次数
@@ -184,6 +196,18 @@ namespace Stardust_Barrage
                 return wave_num;
         }
 
+        //累计升级次数
+        int Combat_Stats::level_up_count(void) const
+        {
+                return level_ups;
+        }
+
+        //最近一次首领阶段
+        int Combat_Stats::boss_phase(void) const
+        {
+                return boss_phase_num;
+        }
+
         //复位
         void Combat_Stats::reset(void)
         {
@@ -191,6 +215,8 @@ namespace Stardust_Barrage
                 damage = 0;
                 kills = 0;
                 wave_num = 0;
+                level_ups = 0;
+                boss_phase_num = 0;
         }
 
         //事件处理
@@ -212,6 +238,12 @@ namespace Stardust_Barrage
                 //波次事件：记录当前波次编号
                 else if (evt->tag == event_tag_wave)
                         wave_num = evt->config.value("wave", 0);
+                //首领阶段事件：记录阶段号（+1 使 0 保持"尚未切换"语义）
+                else if (evt->tag == event_tag_boss_phase)
+                        boss_phase_num = evt->config.value("phase", 0) + 1;
+                //升级事件：累加升级次数
+                else if (evt->tag == event_tag_level_up)
+                        level_ups++;
         }
 
         //========================================================================
@@ -223,10 +255,13 @@ namespace Stardust_Barrage
                 : node(broker, "Hud_Notice",
                         { engine::Event("", "", event_category_combat, event_tag_death),
                           engine::Event("", "", event_category_combat, event_tag_wave),
-                          engine::Event("", "", event_category_combat, event_tag_hurt) },
+                          engine::Event("", "", event_category_combat, event_tag_hurt),
+                          engine::Event("", "", event_category_combat, event_tag_boss_spawn),
+                          engine::Event("", "", event_category_combat, event_tag_boss_phase),
+                          engine::Event("", "", event_category_progression, event_tag_level_up) },
                         [this](shared_ptr<engine::Event> evt) { on_event(evt); })
         {
-                //订阅死亡、波次、受击三类事件
+                //订阅死亡、波次、受击、首领出场、首领阶段、升级六类事件
         }
 
         //推进时间：淘汰过期提示
@@ -259,11 +294,14 @@ namespace Stardust_Barrage
                 if (evt == nullptr || !evt->config.is_object())
                         return;
 
-                //死亡事件：仅精英击杀提示，小兵击杀过于频繁不打扰玩家
+                //死亡事件：仅精英与首领给提示，小兵击杀过于频繁不打扰玩家
                 if (evt->tag == event_tag_death)
                 {
-                        if (evt->config.value("target_kind", string("normal")) == "elite")
+                        string kind = evt->config.value("target_kind", string("normal"));
+                        if (kind == "elite")
                                 push(text::notice_elite_down);
+                        else if (kind == "boss")
+                                push(text::notice_boss_down);
                 }
                 //波次事件：提示新一波来袭
                 else if (evt->tag == event_tag_wave)
@@ -276,6 +314,23 @@ namespace Stardust_Barrage
                 {
                         push(TextFormat(text::notice_hurt, static_cast<int>(
                                 evt->config.value("hp", 0))));
+                }
+                //首领出场：提示并作为"硬仗开始"的信号
+                else if (evt->tag == event_tag_boss_spawn)
+                {
+                        push(text::notice_boss_spawn);
+                }
+                //首领阶段切换：提示进入第几阶段（阶段号 0 起，显示用 +1）
+                else if (evt->tag == event_tag_boss_phase)
+                {
+                        push(TextFormat(text::notice_boss_phase, static_cast<int>(
+                                evt->config.value("phase", 0)) + 1));
+                }
+                //升级事件：提示当前等级
+                else if (evt->tag == event_tag_level_up)
+                {
+                        push(TextFormat(text::notice_level_up, static_cast<int>(
+                                evt->config.value("level", 1))));
                 }
         }
 

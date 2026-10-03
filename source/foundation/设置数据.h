@@ -74,6 +74,10 @@ namespace Stardust_Barrage::config
                 bool show_fps = false;
                 //地形细节开关（草丛与花朵；关掉只留草地与河道，仅影响呈现）
                 bool terrain_detail = true;
+                //伤害数字开关（命中时在命中点显示上浮伤害数值）
+                bool damage_number = true;
+                //帧率上限（每帧现取，直接交给 SetTargetFPS）
+                int fps_limit = 60;
         };
 
         //窗口组设置
@@ -87,6 +91,19 @@ namespace Stardust_Barrage::config
                 float view_zoom = 1.0f;
         };
 
+        //成长组设置
+        struct progression_setting
+        {
+                //经验获取倍率
+                float xp_gain_mul = 1.0f;
+                //升级所需经验系数（越大升级越慢）
+                float xp_need_scale = 1.0f;
+                //掉落拾取半径倍率
+                float pickup_radius_mul = 1.0f;
+                //首领出现的难度档位间隔
+                int boss_wave_interval = 5;
+        };
+
         //全部设置项
         struct settings
         {
@@ -98,6 +115,8 @@ namespace Stardust_Barrage::config
                 render_setting render;
                 //窗口组
                 window_setting window;
+                //成长组
+                progression_setting progression;
         };
 
         //========================================================================
@@ -128,6 +147,19 @@ namespace Stardust_Barrage::config
         //窗口组
         inline constexpr float view_zoom_min = 0.60f;
         inline constexpr float view_zoom_max = 1.60f;
+        //帧率上限（30 的倍数更贴合显示器刷新率，但只做范围约束、不强制对齐）
+        inline constexpr int fps_limit_min = 30;
+        inline constexpr int fps_limit_max = 240;
+
+        //成长组
+        inline constexpr float xp_gain_mul_min = 0.5f;
+        inline constexpr float xp_gain_mul_max = 3.0f;
+        inline constexpr float xp_need_scale_min = 0.5f;
+        inline constexpr float xp_need_scale_max = 2.5f;
+        inline constexpr float pickup_radius_mul_min = 0.6f;
+        inline constexpr float pickup_radius_mul_max = 2.5f;
+        inline constexpr int boss_wave_interval_min = 2;
+        inline constexpr int boss_wave_interval_max = 12;
 
         //分辨率档位表（宽高为 0 表示"按显示器四分之三自动"）
         struct resolution_entry

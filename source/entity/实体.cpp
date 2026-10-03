@@ -40,11 +40,23 @@ void Entity_Store::reset(void)
         for (uint64_t id : projectile_ids)
                 projectile_pool.unload(id);
 
+        //收集并卸载全部有效掉落物
+        vector<uint64_t> drop_ids;
+        for (drop& d : drop_pool.data())
+        {
+                if (d.valid())
+                        drop_ids.push_back(d.ID());
+        }
+        for (uint64_t id : drop_ids)
+                drop_pool.unload(id);
+
         //计数归零
         enemy_alive_num = 0;
         projectile_alive_num = 0;
+        drop_alive_num = 0;
+        boss_alive_num = 0;
 
-        //复位玩家
+        //复位玩家（修饰与等级一并清零，回到设置给出的基础强度）
         hero_data = player{};
 }
 
@@ -74,6 +86,17 @@ uint64_t Entity_Store::spawn_enemy(const vec2& pos, const vec2& vel, enemy_kind 
                 slot->contact_damage = setting::elite_contact_damage;
                 slot->fire_timer = setting::elite_fire_interval;
         }
+        else if (kind == enemy_kind::boss)
+        {
+                slot->kind = enemy_kind::boss;
+                slot->radius = setting::boss_radius;
+                slot->hp = setting::boss_hp;
+                slot->contact_damage = setting::boss_contact_damage;
+                slot->fire_timer = 0.0f;
+                slot->phase = 0;
+                slot->pattern_timer = setting::boss_pattern_interval_1;
+                slot->spiral_angle = 0.0f;
+        }
         else
         {
                 slot->kind = enemy_kind::normal;
@@ -86,12 +109,19 @@ uint64_t Entity_Store::spawn_enemy(const vec2& pos, const vec2& vel, enemy_kind 
         //有效敌人计数递增
         enemy_alive_num++;
 
+        //生命上限与当前生命同值（Boss 血条按比例显示，阶段划分亦据此）
+        slot->max_hp = slot->hp;
+
+        //首领在场计数（波次降速与 Boss 血条据此判定）
+        if (kind == enemy_kind::boss)
+                boss_alive_num++;
+
         return id;
 }
 
 //生成投射物
 uint64_t Entity_Store::spawn_projectile(const vec2& pos, const vec2& vel, float radius,
-        int damage, float life, bullet_owner owner)
+        int damage, float life, bullet_owner owner, int pierce, bool crit)
 {
         //取用对象池槽位
         uint64_t id = projectile_pool.build();
@@ -108,9 +138,42 @@ uint64_t Entity_Store::spawn_projectile(const vec2& pos, const vec2& vel, float 
         slot->damage = damage;
         slot->life = life;
         slot->owner = owner;
+        slot->pierce = pierce;
+        slot->crit = crit;
+
+        //命中记录清零（槽位可能被复用，必须显式复位）
+        slot->hit_num = 0;
+        for (int i = 0; i < setting::weapon_hit_cap; i++)
+                slot->hit_ids[i] = 0;
 
         //有效投射物计数递增
         projectile_alive_num++;
+
+        return id;
+}
+
+//生成掉落物
+uint64_t Entity_Store::spawn_drop(const vec2& pos, const vec2& vel, int value, drop_kind kind)
+{
+        //取用对象池槽位
+        uint64_t id = drop_pool.build();
+
+        //查找槽位
+        drop* slot = drop_at(id);
+        if (slot == nullptr)
+                return 0;
+
+        //写入数值
+        slot->pos = pos;
+        slot->vel = vel;
+        slot->radius = setting::drop_radius;
+        slot->value = value;
+        slot->kind = kind;
+        slot->life = setting::drop_life;
+        slot->spin = 0.0f;
+
+        //有效掉落物计数递增
+        drop_alive_num++;
 
         return id;
 }
@@ -123,11 +186,16 @@ void Entity_Store::unload_enemy(uint64_t id)
                 return;
 
         //确认存在后再卸载，避免引擎打出"目标对象不存在"告警
-        if (enemy_at(id) != nullptr)
-        {
-                enemy_pool.unload(id);
-                enemy_alive_num--;
-        }
+        enemy* slot = enemy_at(id);
+        if (slot == nullptr)
+                return;
+
+        //首领离场计数递减（须在卸载前读取类型）
+        if (slot->kind == enemy_kind::boss)
+                boss_alive_num--;
+
+        enemy_pool.unload(id);
+        enemy_alive_num--;
 }
 
 //卸载投射物
@@ -140,6 +208,19 @@ void Entity_Store::unload_projectile(uint64_t id)
         {
                 projectile_pool.unload(id);
                 projectile_alive_num--;
+        }
+}
+
+//卸载掉落物
+void Entity_Store::unload_drop(uint64_t id)
+{
+        if (id == 0)
+                return;
+
+        if (drop_at(id) != nullptr)
+        {
+                drop_pool.unload(id);
+                drop_alive_num--;
         }
 }
 
@@ -167,6 +248,17 @@ projectile* Entity_Store::projectile_at(uint64_t id)
         return &(*it);
 }
 
+//按编号取掉落物
+drop* Entity_Store::drop_at(uint64_t id)
+{
+        auto it = drop_pool.find(id);
+        if (it == drop_pool.end())
+                return nullptr;
+        if (!it->valid())
+                return nullptr;
+        return &(*it);
+}
+
 //敌人容器
 vector<enemy>& Entity_Store::enemies(void)
 {
@@ -177,6 +269,12 @@ vector<enemy>& Entity_Store::enemies(void)
 vector<projectile>& Entity_Store::projectiles(void)
 {
         return projectile_pool.data();
+}
+
+//掉落物容器
+vector<drop>& Entity_Store::drops(void)
+{
+        return drop_pool.data();
 }
 
 //玩家
@@ -289,6 +387,47 @@ void Entity_Store::advance(float dt)
 
         for (uint64_t id : dead_projectiles)
                 unload_projectile(id);
+
+        //---------- 掉落物 ----------
+        //吸附半径随拾取半径倍率放大（升级卡"拾取范围"因此同时作用于判定与吸附）
+        float attract_r = setting::drop_attract_radius * hero_data.stats.pickup_radius_mul();
+        float attract_r_sq = attract_r * attract_r;
+
+        //速度阻尼系数按帧步长折算，保证不同帧率下的减速手感一致
+        float damp = 1.0f - setting::drop_move_damping * dt;
+        if (damp < 0.0f)
+                damp = 0.0f;
+
+        vector<uint64_t> dead_drops;
+
+        for (drop& d : drop_pool.data())
+        {
+                if (!d.valid())
+                        continue;
+
+                //与玩家的位移
+                vec2 to_hero = hero_data.pos - d.pos;
+
+                //进入吸附范围则改为朝玩家匀速靠拢，否则按阻尼抛散速度自然停下
+                if (to_hero.length_sq() < attract_r_sq)
+                        d.vel = vec_normalize(to_hero) * setting::drop_attract_speed;
+                else
+                        d.vel = d.vel * damp;
+
+                //位移
+                d.pos += d.vel * dt;
+
+                //自转角推进（纯呈现）
+                d.spin += setting::drop_spin_speed * dt;
+
+                //寿命衰减，超时回收
+                d.life -= dt;
+                if (d.life <= 0.0f)
+                        dead_drops.push_back(d.ID());
+        }
+
+        for (uint64_t id : dead_drops)
+                unload_drop(id);
 }
 
 //索敌
@@ -337,4 +476,16 @@ int Entity_Store::enemy_alive(void) const
 int Entity_Store::projectile_alive(void) const
 {
         return projectile_alive_num;
+}
+
+//有效掉落物数量
+int Entity_Store::drop_alive(void) const
+{
+        return drop_alive_num;
+}
+
+//是否有首领在场
+bool Entity_Store::boss_present(void) const
+{
+        return boss_alive_num > 0;
 }

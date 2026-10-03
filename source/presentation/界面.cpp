@@ -86,7 +86,7 @@ void Screen::draw_menu(void) const
 }
 
 //绘制结算画面
-void Screen::draw_over(int score, int wave, int kills) const
+void Screen::draw_over(int score, int wave, int kills, int level, int boss_kills) const
 {
         //居中基准（设计单位）
         float center_x = view::layout_width() * 0.5f;
@@ -98,17 +98,19 @@ void Screen::draw_over(int score, int wave, int kills) const
                 static_cast<int>(view::layout_height()), color_mask);
 
         //标题
-        ui_font::draw_center(text::over_title, center_x, 200.0f, 56.0f, color_title);
+        ui_font::draw_center(text::over_title, center_x, 168.0f, 56.0f, color_title);
 
-        //战绩三行（居中）
+        //战绩五行（居中）：得分 / 波次 / 击杀 / 等级 / 首领击杀
         const char* rows[] = {
                 TextFormat(text::over_score, score),
                 TextFormat(text::over_wave, wave),
-                TextFormat(text::over_kills, kills)
+                TextFormat(text::over_kills, kills),
+                TextFormat(text::over_level, level),
+                TextFormat(text::over_boss, boss_kills)
         };
 
         constexpr float row_size = 30.0f;
-        float y = 300.0f;
+        float y = 268.0f;
 
         for (const char* row : rows)
         {
@@ -117,7 +119,7 @@ void Screen::draw_over(int score, int wave, int kills) const
         }
 
         //重开与返回说明
-        ui_font::draw_center(text::over_hint, center_x, y + 40.0f, 20.0f, color_text_dim);
+        ui_font::draw_center(text::over_hint, center_x, y + 36.0f, 20.0f, color_text_dim);
 
         EndMode2D();
 }

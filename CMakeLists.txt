@@ -126,6 +126,7 @@ set(SRC_WORLD
 # entity：玩家 / 敌人 / 投射物与对象池
 set(SRC_ENTITY
         source/entity/实体.cpp
+        source/entity/成长.cpp
 )
 
 # communication：事件总线与订阅者、配置装载
@@ -134,15 +135,17 @@ set(SRC_EVENT
         source/communication/配置装载.cpp
 )
 
-# system：战斗 / 武器 / 波次 / 帧推进
+# system：战斗 / 武器 / 波次 / 首领 / 成长 / 帧推进
 set(SRC_SYSTEM
         source/system/战斗系统.cpp
         source/system/武器.cpp
         source/system/波次系统.cpp
+        source/system/Boss系统.cpp
+        source/system/成长系统.cpp
         source/system/帧推进.cpp
 )
 
-# presentation：字体 / 渲染器 / 几何体 / 地形 / 特效 / 界面 / 设置界面 / 控件库实现
+# presentation：字体 / 渲染器 / 几何体 / 地形 / 特效 / 界面 / 设置界面 / 升级界面 / 控件库实现
 set(SRC_PRESENT
         source/presentation/字体.cpp
         source/presentation/渲染器.cpp
@@ -151,6 +154,7 @@ set(SRC_PRESENT
         source/presentation/特效.cpp
         source/presentation/界面.cpp
         source/presentation/设置界面.cpp
+        source/presentation/升级界面.cpp
         source/presentation/控件库实现.cpp
 )
 

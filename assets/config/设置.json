@@ -15,11 +15,20 @@
         "screen_shake": true,
         "bullet_trail": true,
         "hit_particle": true,
-        "show_fps": false
+        "show_fps": false,
+        "terrain_detail": true,
+        "damage_number": true,
+        "fps_limit": 60
     },
     "window": {
         "fullscreen": false,
         "resolution_index": 0,
         "view_zoom": 1.0
+    },
+    "progression": {
+        "xp_gain_mul": 1.0,
+        "xp_need_scale": 1.0,
+        "pickup_radius_mul": 1.0,
+        "boss_wave_interval": 5
     }
 }

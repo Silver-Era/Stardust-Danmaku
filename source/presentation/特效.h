@@ -58,7 +58,9 @@ namespace Stardust_Barrage
                 void draw_glow(vector<projectile>& list) const;
                 //绘制枪口迸发、粒子与冲击环（相机内、实体上方）
                 void draw_world(void) const;
-                //绘制受击红闪（界面相机内）
+                //绘制伤害数字（界面相机内，叠加于 HUD 之上）
+                void draw_damage_text(void) const;
+                //绘制受击红闪与升级光环（界面相机内）
                 void draw_flash(void) const;
 
                 //当前相机震动偏移（屏幕像素；未启用或已衰减完则返回零向量）
@@ -126,6 +128,21 @@ namespace Stardust_Barrage
                         float max_life = 1.0f;
                 };
 
+                //单条伤害数字
+                struct damage_text
+                {
+                        //世界坐标（绘制时投影到屏幕）
+                        vec2 pos{};
+                        //伤害值
+                        int value = 0;
+                        //是否暴击（暴击字号更大、颜色更热）
+                        bool crit = false;
+                        //剩余寿命（秒）
+                        float life = 0.0f;
+                        //初始寿命（秒）
+                        float max_life = 1.0f;
+                };
+
                 //背景星点（世界坐标，构造时一次性生成）
                 struct star
                 {
@@ -145,6 +162,8 @@ namespace Stardust_Barrage
                 vector<ring> ring_list;
                 //活动枪口迸发
                 vector<muzzle> muzzle_list;
+                //活动伤害数字
+                vector<damage_text> damage_list;
                 //背景星点
                 vector<star> star_list;
 
@@ -153,6 +172,8 @@ namespace Stardust_Barrage
                 float shake_clock = 0.0f;
                 //受击红闪剩余时间（秒）
                 float flash_time = 0.0f;
+                //升级全屏光环剩余时间（秒）
+                float level_flash_time = 0.0f;
 
                 //随机数生成器（粒子散射与星空布点）
                 engine::Random_Generator<int64_t> rng;

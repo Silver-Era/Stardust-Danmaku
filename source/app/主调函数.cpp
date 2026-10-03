@@ -9,10 +9,13 @@
 #include "战斗系统.h"
 #include "武器.h"
 #include "波次系统.h"
+#include "Boss系统.h"
+#include "成长系统.h"
 #include "帧推进.h"
 #include "渲染器.h"
 #include "界面.h"
 #include "设置界面.h"
+#include "升级界面.h"
 #include "功能自检.h"
 #include "视口.h"
 #include "字体.h"
@@ -113,8 +116,8 @@ int main(int argc, char** argv)
         view::init();
         ui_font::load();
 
-        //逻辑帧率上限（与垂直同步互为兜底）
-        SetTargetFPS(60);
+        //逻辑帧率上限（与垂直同步互为兜底；实际值每帧现取设置，见主循环）
+        SetTargetFPS(config::get().render.fps_limit);
 
         //---------- 订阅者 ----------
         Score_Board score_board(broker);
@@ -126,10 +129,13 @@ int main(int argc, char** argv)
         Entity_Store store;
         Weapon_System weapon(broker);
         Wave_System wave(broker);
+        Boss_System boss(broker);
         Combat_System combat(broker);
+        Progression_System prog(broker);
         Renderer renderer(broker);
         Screen screen;
         Settings_Panel settings_panel;
+        Upgrade_Panel upgrade_panel;
 
         //性能观测输出节拍（每秒一条）
         float obs_timer = 0.0f;
@@ -144,6 +150,8 @@ int main(int argc, char** argv)
                 store.reset();
                 weapon.reset();
                 wave.reset();
+                boss.reset();
+                prog.reset();
                 score_board.reset();
                 stats.reset();
                 hud.clear();
@@ -158,10 +166,25 @@ int main(int argc, char** argv)
                 view.hero = &store.hero();
                 view.enemies = &store.enemies();
                 view.projectiles = &store.projectiles();
+                view.drops = &store.drops();
                 view.notices = &hud.notices();
                 view.score = score_board.score();
                 view.wave = wave.wave();
                 view.kills = stats.kill_count();
+                view.level = store.hero().prog.level;
+                view.xp = store.hero().prog.xp;
+                view.xp_need = store.hero().prog.xp_need;
+
+                //当前首领（无则保持 nullptr，顶部血条据此决定是否显示）
+                for (enemy& foe : store.enemies())
+                {
+                        if (foe.valid() && foe.kind == enemy_kind::boss)
+                        {
+                                view.boss = &foe;
+                                break;
+                        }
+                }
+
                 return view;
         };
 
@@ -172,10 +195,24 @@ int main(int argc, char** argv)
                 //拖动边缘或最大化后，缩放系数与相机随之更新
                 view::refresh();
 
+                //帧率上限每帧现取：设置界面一改，下一帧即生效（无需重启）
+                SetTargetFPS(config::get().render.fps_limit);
+
+                //---------- 浮层优先级链 ----------
+                //升级浮层优先级最高：游玩中、玩家存活且存在候选时弹出。
+                //候选由成长系统在升级判定后抽取，故候选数 > 0 即等价于"有待选"。
+                //弹出期间整帧冻结；设置浮层在升级浮层不显示时才可能打开，二者同帧互斥
+                bool upgrade_visible = (screen.state() == game_state::playing)
+                        && store.hero().alive && (prog.candidate_num() > 0);
+
                 //---------- 输入与逻辑 ----------
                 //浮层打开时整帧冻结：既不推进帧序，也不响应游玩输入，
-                //仅由浮层自身处理交互（esc 关闭浮层）
-                if (settings_panel.visible())
+                //仅由浮层自身处理交互（升级浮层在绘制段处理点击）
+                if (upgrade_visible)
+                {
+                        //升级浮层打开：本帧不推进帧序、不响应游玩输入
+                }
+                else if (settings_panel.visible())
                 {
                         if (IsKeyPressed(KEY_ESCAPE))
                                 settings_panel.close();
@@ -214,8 +251,8 @@ int main(int argc, char** argv)
                                 //----- 游玩帧：帧序全部在 帧推进.cpp -----
                                 float dt = GetFrameTime();
 
-                                advance_play_frame(world, store, weapon, wave, combat, hud,
-                                        read_move_input(), dt);
+                                advance_play_frame(world, store, weapon, wave, boss, combat, prog,
+                                        hud, read_move_input(), dt);
 
                                 //死亡判定
                                 if (!store.hero().alive)
@@ -240,7 +277,8 @@ int main(int argc, char** argv)
                 //表现层推进：粒子 / 冲击环 / 震动 / 红闪衰减
                 //游玩与结算都推进——否则阵亡瞬间的红闪会随冻结画面永久定格；
                 //主菜单与设置浮层下不推进，保持画面真正的静止
-                if (screen.state() != game_state::menu && !settings_panel.visible())
+                if (screen.state() != game_state::menu && !settings_panel.visible()
+                        && !upgrade_visible)
                         renderer.advance(GetFrameTime());
 
                 //---------- 绘制 ----------
@@ -255,7 +293,8 @@ int main(int argc, char** argv)
                         //结算遮罩叠加在冻结的游玩画面之上
                         if (screen.state() == game_state::over)
                                 screen.draw_over(score_board.score(), wave.wave(),
-                                        stats.kill_count());
+                                        stats.kill_count(), store.hero().prog.level,
+                                        score_board.boss_killed());
                 }
 
                 //设置浮层叠加在最上层（浮层打开时下层画面保持冻结不变）
@@ -272,6 +311,15 @@ int main(int argc, char** argv)
                         }
                         else if (act == settings_action::quit)
                                 quit_requested = true;
+                }
+
+                //升级浮层：优先级高于设置浮层，弹出期间下层画面与上一帧完全一致。
+                //点中的候选由成长系统落地（本界面只回传下标，不改任何玩法状态）
+                if (upgrade_visible)
+                {
+                        int pick = upgrade_panel.draw(prog);
+                        if (pick >= 0)
+                                prog.apply_pick(pick, store);
                 }
 
                 EndDrawing();

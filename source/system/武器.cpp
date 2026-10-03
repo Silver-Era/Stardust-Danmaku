@@ -42,20 +42,60 @@ void Weapon_System::update(Entity_Store& store)
         if (hero.fire_timer > 0.0f)
                 return;
 
-        //单发伤害取当前设置值（设置一改，下一发出膛即按新值结算）
+        //基础伤害取当前设置值（设置一改，下一发出膛即按新值结算）
         const config::combat_setting& fight = config::get().combat;
 
-        //出膛：弹丸存活时长取"射程 / 弹速"，使弹丸恰在射程边缘消散
-        store.spawn_projectile(hero.pos, hero.aim * setting::weapon_bullet_speed,
-                setting::weapon_bullet_radius, fight.weapon_damage,
-                setting::weapon_range / setting::weapon_bullet_speed,
-                bullet_owner::player);
+        //---------- 伤害：基础值 x 局内伤害倍率，再按暴击倍率放大 ----------
+        float damage_value = static_cast<float>(fight.weapon_damage) * hero.stats.damage_mul();
+
+        //暴击掷定（万分位精度；概率为 0 时恒不暴击）
+        bool crit = false;
+        if (hero.stats.crit_chance > 0.0f)
+        {
+                float roll = static_cast<float>(rng(0, 9999)) / 10000.0f;
+                crit = roll < hero.stats.crit_chance;
+        }
+        if (crit)
+                damage_value *= hero.stats.crit_mul();
+
+        int damage = static_cast<int>(lround(static_cast<double>(damage_value)));
+        if (damage < 1)
+                damage = 1;
+
+        //---------- 多重弹：以瞄准方向为中心，在该角度内均匀散开 ----------
+        int bullet_count = 1 + hero.stats.bullet_count_add;
+        if (bullet_count < 1)
+                bullet_count = 1;
+
+        //瞄准角与发散全角（弧度）
+        float aim_angle = atan2f(hero.aim.y, hero.aim.x);
+        float spread = setting::weapon_multishot_spread_deg
+                * (std::numbers::pi_v<float> / 180.0f);
+
+        //弹丸存活时长取"射程 / 弹速"，使弹丸恰在射程边缘消散
+        float bullet_life = setting::weapon_range / setting::weapon_bullet_speed;
+
+        for (int k = 0; k < bullet_count; k++)
+        {
+                //单发时偏移为 0；多发时在 [-spread/2, +spread/2] 内均匀取值
+                float offset = 0.0f;
+                if (bullet_count > 1)
+                        offset = spread * (static_cast<float>(k)
+                                / static_cast<float>(bullet_count - 1) - 0.5f);
+
+                float angle = aim_angle + offset;
+                vec2 shot_dir{ cosf(angle), sinf(angle) };
+
+                store.spawn_projectile(hero.pos, shot_dir * setting::weapon_bullet_speed,
+                        setting::weapon_bullet_radius, damage, bullet_life, bullet_owner::player,
+                        hero.stats.pierce_add, crit);
+        }
 
         //枪口迸发：把出膛位置与朝向交给表现层（表现层只画效果，不改任何状态）
         publish_fire(hero.pos, hero.aim);
 
-        //重置冷却
-        hero.fire_timer = fight.weapon_cooldown;
+        //重置冷却：射击间隔按射速倍率缩短（倍率越高，间隔越短）
+        hero.fire_timer = fight.weapon_cooldown / hero.stats.fire_rate_mul();
         shot_num++;
 }
 

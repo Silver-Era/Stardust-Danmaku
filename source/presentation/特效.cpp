@@ -2,6 +2,7 @@
 #include "常量表.h"
 #include "设置数据.h"
 #include "视口.h"
+#include "字体.h"
 
 /*
 特效实现
@@ -28,10 +29,17 @@ namespace
         constexpr int ring_cap = 64;
         //同时存在的枪口迸发上限（射击间隔远大于其寿命，正常只会有一两个）
         constexpr int muzzle_cap = 32;
+        //同时存在的伤害数字上限
+        constexpr int damage_text_cap = 96;
+        //伤害数字寿命（秒）与上浮高度（世界单位）
+        constexpr float damage_text_life = 0.62f;
+        constexpr float damage_text_rise = 30.0f;
         //背景星点数
         constexpr int star_count = 720;
         //受击红闪时长（秒）
         constexpr float flash_max = 0.32f;
+        //升级全屏光环时长（秒）
+        constexpr float level_flash_max = 0.55f;
         //枪口迸发时长（秒）：出膛是一瞬间的事，闪光必须短促，长了就变成"拖着一团光"
         constexpr float muzzle_life = 0.085f;
         //角度制转弧度
@@ -53,6 +61,19 @@ namespace
         constexpr Color color_death_normal{ 255, 140, 140, 255 };
         //精英死亡
         constexpr Color color_death_elite{ 220, 150, 255, 255 };
+        //首领死亡
+        constexpr Color color_death_boss{ 235, 150, 255, 255 };
+        //首领出场 / 阶段切换
+        constexpr Color color_boss_fx{ 200, 120, 255, 255 };
+        //首领晶棱色（与渲染器同色，用于首领死亡的第二圈冲击环）
+        constexpr Color color_boss_edge{ 120, 220, 255, 255 };
+        //拾取闪光
+        constexpr Color color_pickup{ 140, 245, 210, 255 };
+        //升级光环
+        constexpr Color color_level_flash{ 150, 235, 255, 255 };
+        //伤害数字（普通 / 暴击）
+        constexpr Color color_damage{ 255, 238, 170, 255 };
+        constexpr Color color_damage_crit{ 255, 160, 96, 255 };
 
         //按比例缩放 alpha（t 为 1 时保持原值）
         inline Color fade(const Color& base, float t)
@@ -73,13 +94,18 @@ Effects::Effects(engine::Event_Broker& broker)
                 { engine::Event("", "", event_category_combat, event_tag_hit),
                   engine::Event("", "", event_category_combat, event_tag_death),
                   engine::Event("", "", event_category_combat, event_tag_hurt),
-                  engine::Event("", "", event_category_combat, event_tag_fire) },
+                  engine::Event("", "", event_category_combat, event_tag_fire),
+                  engine::Event("", "", event_category_combat, event_tag_boss_spawn),
+                  engine::Event("", "", event_category_combat, event_tag_boss_phase),
+                  engine::Event("", "", event_category_progression, event_tag_level_up),
+                  engine::Event("", "", event_category_progression, event_tag_pickup) },
                 [this](shared_ptr<engine::Event> evt) { on_event(evt); })
 {
         //预留容量：避免战斗高峰期粒子生成触发反复扩容
         particle_list.reserve(particle_cap);
         ring_list.reserve(ring_cap);
         muzzle_list.reserve(muzzle_cap);
+        damage_list.reserve(damage_text_cap);
         star_list.reserve(star_count);
 
         //背景星点：铺满整张地图，位置一次性确定，此后不再变动
@@ -121,12 +147,25 @@ void Effects::advance(float dt)
                 m.life -= dt;
         erase_if(muzzle_list, [](const muzzle& m) { return m.life <= 0.0f; });
 
+        //伤害数字
+        for (damage_text& d : damage_list)
+                d.life -= dt;
+        erase_if(damage_list, [](const damage_text& d) { return d.life <= 0.0f; });
+
         //红闪
         if (flash_time > 0.0f)
         {
                 flash_time -= dt;
                 if (flash_time < 0.0f)
                         flash_time = 0.0f;
+        }
+
+        //升级光环
+        if (level_flash_time > 0.0f)
+        {
+                level_flash_time -= dt;
+                if (level_flash_time < 0.0f)
+                        level_flash_time = 0.0f;
         }
 
         //震动：指数衰减叠加线性收敛，使强震快速回落到零而不拖尾
@@ -145,9 +184,11 @@ void Effects::reset(void)
         particle_list.clear();
         ring_list.clear();
         muzzle_list.clear();
+        damage_list.clear();
         shake_strength = 0.0f;
         shake_clock = 0.0f;
         flash_time = 0.0f;
+        level_flash_time = 0.0f;
 }
 
 //绘制背景（地面网格与星空）
@@ -302,25 +343,78 @@ void Effects::draw_world(void) const
         EndBlendMode();
 }
 
-//绘制受击红闪
-void Effects::draw_flash(void) const
+//绘制伤害数字
+void Effects::draw_damage_text(void) const
 {
-        if (flash_time <= 0.0f)
+        //无数字或设置已关闭则直接返回（逐帧现取开关）
+        if (damage_list.empty() || !config::get().render.damage_number)
                 return;
 
-        float k = flash_time / flash_max;
+        //世界坐标 → 屏幕像素：与渲染器共用同一份世界相机
+        Camera3D cam = view::camera();
+        float s = view::scale();
+        if (s <= 0.0f)
+                return;
+
+        for (const damage_text& d : damage_list)
+        {
+                //k 由 1 衰减到 0
+                float k = d.life / d.max_life;
+
+                //数字悬在命中点上方一段高度（略高于粒子层），并随寿命上浮
+                float rise = (1.0f - k) * damage_text_rise;
+                Vector3 world{ d.pos.x, setting::particle_render_height + 22.0f + rise, d.pos.y };
+                Vector2 screen = GetWorldToScreen(world, cam);
+
+                //屏幕像素 → 设计单位（ui_camera 以 设计单位 x scale 映射到像素）
+                float design_x = screen.x / s;
+                float design_y = screen.y / s;
+
+                float size = d.crit ? 26.0f : 20.0f;
+                Color tone = d.crit ? color_damage_crit : color_damage;
+                tone.a = static_cast<unsigned char>(255.0f * k);
+
+                ui_font::draw_center(TextFormat("%d", d.value), design_x, design_y, size, tone);
+        }
+}
+
+//绘制受击红闪与升级光环
+void Effects::draw_flash(void) const
+{
         float w = view::layout_width();
         float h = view::layout_height();
 
-        //中央不受影响、四边较重的红晕：用四条边带近似，比整屏纯色更克制
-        float band = h * 0.16f;
+        //---------- 受击红闪：中央不受影响、四边较重的红晕 ----------
+        if (flash_time > 0.0f)
+        {
+                float k = flash_time / flash_max;
+                float band = h * 0.16f;
 
-        DrawRectangle(0, 0, static_cast<int>(w), static_cast<int>(band), fade(color_flash, k * 0.16f));
-        DrawRectangle(0, static_cast<int>(h - band), static_cast<int>(w), static_cast<int>(band),
-                fade(color_flash, k * 0.20f));
-        DrawRectangle(0, 0, static_cast<int>(w * 0.09f), static_cast<int>(h), fade(color_flash, k * 0.12f));
-        DrawRectangle(static_cast<int>(w * 0.91f), 0, static_cast<int>(w * 0.09f), static_cast<int>(h),
-                fade(color_flash, k * 0.12f));
+                DrawRectangle(0, 0, static_cast<int>(w), static_cast<int>(band),
+                        fade(color_flash, k * 0.16f));
+                DrawRectangle(0, static_cast<int>(h - band), static_cast<int>(w),
+                        static_cast<int>(band), fade(color_flash, k * 0.20f));
+                DrawRectangle(0, 0, static_cast<int>(w * 0.09f), static_cast<int>(h),
+                        fade(color_flash, k * 0.12f));
+                DrawRectangle(static_cast<int>(w * 0.91f), 0, static_cast<int>(w * 0.09f),
+                        static_cast<int>(h), fade(color_flash, k * 0.12f));
+        }
+
+        //---------- 升级光环：全屏加性青白光晕（压在红闪之上，二者互不冲突）----------
+        if (level_flash_time > 0.0f)
+        {
+                float k = level_flash_time / level_flash_max;
+                float band = h * 0.12f;
+
+                BeginBlendMode(BLEND_ADDITIVE);
+                DrawRectangle(0, 0, static_cast<int>(w), static_cast<int>(h),
+                        fade(color_level_flash, k * 0.14f));
+                DrawRectangle(0, 0, static_cast<int>(w), static_cast<int>(band),
+                        fade(color_level_flash, k * 0.24f));
+                DrawRectangle(0, static_cast<int>(h - band), static_cast<int>(w),
+                        static_cast<int>(band), fade(color_level_flash, k * 0.24f));
+                EndBlendMode();
+        }
 }
 
 //当前相机震动偏移
@@ -349,15 +443,39 @@ void Effects::on_event(shared_ptr<engine::Event> evt)
                 float y = evt->config.value("pos_y", 0.0f);
                 //火花给足数量并略微收窄速度区间：读作"撞出一簇火星"，而非四散成雾
                 burst(vec2{ x, y }, 6, color_spark, 50.0f, 170.0f, 0.16f, 0.32f);
+
+                /*
+                伤害数字：受设置开关控制（render.damage_number，逐帧现取）
+                达上限即丢弃新的一条，不驱逐已有数字——表现层不该因刷屏而抖动
+                */
+                if (config::get().render.damage_number
+                        && static_cast<int>(damage_list.size()) < damage_text_cap)
+                {
+                        damage_text d;
+                        d.pos = vec2{ x, y };
+                        d.value = evt->config.value("damage", 0);
+                        d.crit = evt->config.value("crit", 0) != 0;
+                        d.life = damage_text_life;
+                        d.max_life = damage_text_life;
+                        damage_list.push_back(d);
+                }
         }
         //击杀：按类型给出差异化的爆散与冲击环
         else if (evt->tag == event_tag_death)
         {
                 float x = evt->config.value("pos_x", 0.0f);
                 float y = evt->config.value("pos_y", 0.0f);
-                bool elite = evt->config.value("target_kind", string("normal")) == "elite";
+                string kind = evt->config.value("target_kind", string("normal"));
 
-                if (elite)
+                if (kind == "boss")
+                {
+                        //首领：大范围爆散 + 双重冲击环 + 强震
+                        burst(vec2{ x, y }, 44, color_death_boss, 120.0f, 460.0f, 0.40f, 0.90f);
+                        spawn_ring(vec2{ x, y }, 210.0f, 9.0f, color_death_boss, 0.70f);
+                        spawn_ring(vec2{ x, y }, 120.0f, 5.0f, color_boss_edge, 0.45f);
+                        trigger_shake(20.0f);
+                }
+                else if (kind == "elite")
                 {
                         burst(vec2{ x, y }, 22, color_death_elite, 80.0f, 320.0f, 0.28f, 0.62f);
                         spawn_ring(vec2{ x, y }, 92.0f, 6.0f, color_death_elite, 0.48f);
@@ -384,6 +502,39 @@ void Effects::on_event(shared_ptr<engine::Event> evt)
                 vec2 dir{ evt->config.value("aim_x", 1.0f), evt->config.value("aim_y", 0.0f) };
 
                 spawn_muzzle(vec2{ x, y }, dir);
+        }
+        //拾取经验：原地一小簇青绿闪光（位置由成长系统写入载荷）
+        else if (evt->tag == event_tag_pickup)
+        {
+                float x = evt->config.value("pos_x", 0.0f);
+                float y = evt->config.value("pos_y", 0.0f);
+
+                burst(vec2{ x, y }, 4, color_pickup, 40.0f, 130.0f, 0.12f, 0.24f);
+        }
+        //升级：全屏加性光环（位置上没有可用的实体引用，故做成全屏反馈）
+        else if (evt->tag == event_tag_level_up)
+        {
+                level_flash_time = level_flash_max;
+        }
+        //首领出场：大冲击环 + 爆散 + 强震（位置由波次系统写入载荷）
+        else if (evt->tag == event_tag_boss_spawn)
+        {
+                float x = evt->config.value("pos_x", 0.0f);
+                float y = evt->config.value("pos_y", 0.0f);
+
+                burst(vec2{ x, y }, 34, color_boss_fx, 100.0f, 400.0f, 0.35f, 0.80f);
+                spawn_ring(vec2{ x, y }, 240.0f, 8.0f, color_boss_fx, 0.75f);
+                trigger_shake(16.0f);
+        }
+        //首领阶段切换：原地一圈扩散环（位置由 Boss 系统写入载荷）
+        else if (evt->tag == event_tag_boss_phase)
+        {
+                float x = evt->config.value("pos_x", 0.0f);
+                float y = evt->config.value("pos_y", 0.0f);
+
+                burst(vec2{ x, y }, 18, color_boss_fx, 80.0f, 300.0f, 0.25f, 0.55f);
+                spawn_ring(vec2{ x, y }, 180.0f, 6.0f, color_boss_fx, 0.55f);
+                trigger_shake(12.0f);
         }
 }
 

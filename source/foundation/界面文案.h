@@ -45,6 +45,14 @@ namespace Stardust_Barrage::text
         inline constexpr const char* hud_kills = "击杀 %d";
         //生命值
         inline constexpr const char* hud_hp = "生命 %d / %d";
+        //等级
+        inline constexpr const char* hud_level = "等级 %d";
+        //经验（升级进度）
+        inline constexpr const char* hud_xp = "经验 %d / %d";
+        //首领（血条标签）
+        inline constexpr const char* hud_boss = "首领";
+        //首领阶段（血条右侧）
+        inline constexpr const char* hud_boss_phase = "第 %d 阶段";
 
         //========================================================================
         // 三、结算画面
@@ -58,6 +66,10 @@ namespace Stardust_Barrage::text
         inline constexpr const char* over_wave = "波次   %d";
         //击杀行
         inline constexpr const char* over_kills = "击杀   %d";
+        //等级行
+        inline constexpr const char* over_level = "等级   %d";
+        //首领击杀行
+        inline constexpr const char* over_boss = "首领   %d";
         //重开与返回说明
         inline constexpr const char* over_hint = "回车 / 空格 / R   重新开始      ESC   返回菜单";
 
@@ -71,6 +83,14 @@ namespace Stardust_Barrage::text
         inline constexpr const char* notice_wave = "第 %d 波来袭";
         //玩家受击
         inline constexpr const char* notice_hurt = "受击！剩余生命 %d";
+        //首领降临
+        inline constexpr const char* notice_boss_spawn = "首领降临！";
+        //首领阶段切换
+        inline constexpr const char* notice_boss_phase = "首领进入第 %d 阶段";
+        //首领被击破
+        inline constexpr const char* notice_boss_down = "首领击破！";
+        //等级提升
+        inline constexpr const char* notice_level_up = "等级提升 %d";
 
         //========================================================================
         // 五、设置界面
@@ -83,6 +103,7 @@ namespace Stardust_Barrage::text
         inline constexpr const char* settings_group_combat = "战斗";
         inline constexpr const char* settings_group_render = "渲染";
         inline constexpr const char* settings_group_window = "窗口";
+        inline constexpr const char* settings_group_growth = "成长";
 
         //难度组
         inline constexpr const char* settings_spawn_rate = "刷怪速率";
@@ -102,11 +123,19 @@ namespace Stardust_Barrage::text
         inline constexpr const char* settings_hit_particle = "命中粒子";
         inline constexpr const char* settings_show_fps = "帧率显示";
         inline constexpr const char* settings_terrain_detail = "地形细节";
+        inline constexpr const char* settings_damage_number = "伤害数字";
 
         //窗口组
         inline constexpr const char* settings_fullscreen = "全屏";
         inline constexpr const char* settings_resolution = "分辨率";
         inline constexpr const char* settings_view_zoom = "视野缩放";
+        inline constexpr const char* settings_fps_limit = "帧率上限";
+
+        //成长组
+        inline constexpr const char* settings_xp_gain_mul = "经验获取";
+        inline constexpr const char* settings_xp_need_scale = "升级经验系数";
+        inline constexpr const char* settings_pickup_radius_mul = "拾取半径";
+        inline constexpr const char* settings_boss_interval = "首领间隔";
 
         //开关取值
         inline constexpr const char* settings_switch_on = "开";
@@ -127,7 +156,40 @@ namespace Stardust_Barrage::text
                 "自动（屏幕四分之三）;1280x720;1600x900;1920x1080;2560x1440";
 
         //========================================================================
-        // 六、全部文案索引（字体模块据此收集码点，新增文案必须登记于此）
+        // 六、升级界面（三选一）
+        //========================================================================
+
+        //标题
+        inline constexpr const char* upgrade_title = "升级！";
+        //副标题
+        inline constexpr const char* upgrade_subtitle = "选择一项强化";
+        //底部提示
+        inline constexpr const char* upgrade_hint = "用鼠标点击一张卡片";
+
+        //卡池：名称与描述（与 成长系统.cpp 的静态卡池一一对应）
+        inline constexpr const char* card_damage_name = "伤害强化";
+        inline constexpr const char* card_damage_desc = "子弹伤害 +15%";
+        inline constexpr const char* card_fire_rate_name = "射速强化";
+        inline constexpr const char* card_fire_rate_desc = "射击速度 +15%";
+        inline constexpr const char* card_move_speed_name = "疾行";
+        inline constexpr const char* card_move_speed_desc = "移动速度 +10%";
+        inline constexpr const char* card_max_hp_name = "生命强化";
+        inline constexpr const char* card_max_hp_desc = "生命上限 +25，并回复等量生命";
+        inline constexpr const char* card_multishot_name = "多重弹";
+        inline constexpr const char* card_multishot_desc = "每次射击额外 +1 发";
+        inline constexpr const char* card_pierce_name = "穿透";
+        inline constexpr const char* card_pierce_desc = "子弹可多穿透 1 个敌人";
+        inline constexpr const char* card_crit_chance_name = "暴击率";
+        inline constexpr const char* card_crit_chance_desc = "暴击概率 +8%";
+        inline constexpr const char* card_crit_mul_name = "暴击伤害";
+        inline constexpr const char* card_crit_mul_desc = "暴击伤害 +20%";
+        inline constexpr const char* card_pickup_name = "拾取范围";
+        inline constexpr const char* card_pickup_desc = "经验拾取范围 +30%";
+        inline constexpr const char* card_xp_gain_name = "经验获取";
+        inline constexpr const char* card_xp_gain_desc = "经验获取 +20%";
+
+        //========================================================================
+        // 七、全部文案索引（字体模块据此收集码点，新增文案必须登记于此）
         //========================================================================
 
         //全部界面文案
@@ -142,19 +204,30 @@ namespace Stardust_Barrage::text
                 hud_wave,
                 hud_kills,
                 hud_hp,
+                hud_level,
+                hud_xp,
+                hud_boss,
+                hud_boss_phase,
                 over_title,
                 over_score,
                 over_wave,
                 over_kills,
+                over_level,
+                over_boss,
                 over_hint,
                 notice_elite_down,
                 notice_wave,
                 notice_hurt,
+                notice_boss_spawn,
+                notice_boss_phase,
+                notice_boss_down,
+                notice_level_up,
                 settings_title,
                 settings_group_difficulty,
                 settings_group_combat,
                 settings_group_render,
                 settings_group_window,
+                settings_group_growth,
                 settings_spawn_rate,
                 settings_spawn_growth,
                 settings_elite_chance,
@@ -168,9 +241,15 @@ namespace Stardust_Barrage::text
                 settings_hit_particle,
                 settings_show_fps,
                 settings_terrain_detail,
+                settings_damage_number,
                 settings_fullscreen,
                 settings_resolution,
                 settings_view_zoom,
+                settings_fps_limit,
+                settings_xp_gain_mul,
+                settings_xp_need_scale,
+                settings_pickup_radius_mul,
+                settings_boss_interval,
                 settings_switch_on,
                 settings_switch_off,
                 settings_btn_default,
@@ -178,7 +257,30 @@ namespace Stardust_Barrage::text
                 settings_btn_menu,
                 settings_btn_quit,
                 settings_hint,
-                resolution_join
+                resolution_join,
+                upgrade_title,
+                upgrade_subtitle,
+                upgrade_hint,
+                card_damage_name,
+                card_damage_desc,
+                card_fire_rate_name,
+                card_fire_rate_desc,
+                card_move_speed_name,
+                card_move_speed_desc,
+                card_max_hp_name,
+                card_max_hp_desc,
+                card_multishot_name,
+                card_multishot_desc,
+                card_pierce_name,
+                card_pierce_desc,
+                card_crit_chance_name,
+                card_crit_chance_desc,
+                card_crit_mul_name,
+                card_crit_mul_desc,
+                card_pickup_name,
+                card_pickup_desc,
+                card_xp_gain_name,
+                card_xp_gain_desc
         };
 }
 

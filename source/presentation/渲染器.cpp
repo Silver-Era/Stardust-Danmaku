@@ -77,6 +77,26 @@ namespace
         constexpr Color color_panel{ 10, 14, 26, 160 };
         //HUD 面板强调条
         constexpr Color color_accent{ 90, 200, 255, 220 };
+        //首领本体（深紫黑棱晶）
+        constexpr Color color_boss{ 40, 28, 62, 255 };
+        //首领内嵌核心（青紫，加性发光用）
+        constexpr Color color_boss_core{ 168, 110, 255, 255 };
+        //首领晶棱与悬浮环带（亮青）
+        constexpr Color color_boss_edge{ 120, 220, 255, 255 };
+        //首领角尖（亮品红）
+        constexpr Color color_boss_horn{ 255, 120, 220, 255 };
+        //掉落物：小经验（青绿）
+        constexpr Color color_drop_small{ 120, 240, 200, 255 };
+        //掉落物：中经验（金）
+        constexpr Color color_drop_medium{ 255, 214, 110, 255 };
+        //掉落物：大经验（品红）
+        constexpr Color color_drop_large{ 255, 130, 230, 255 };
+        //首领血条底
+        constexpr Color color_boss_hp_back{ 42, 24, 48, 230 };
+        //首领血条前景
+        constexpr Color color_boss_hp{ 206, 96, 255, 255 };
+        //经验条前景
+        constexpr Color color_xp{ 96, 224, 210, 255 };
 
         //按比例缩放 alpha（用于加性发光的强度控制）
         inline Color fade_glow(const Color& base, float t)
@@ -528,10 +548,11 @@ namespace
 //构造
 Renderer::Renderer(engine::Event_Broker& broker)
         : hero_octa(octahedron_build(setting::hero_octa_height_scale)),
+          drop_octa(octahedron_build(setting::drop_octa_height_scale)),
           effects(broker)
 {
         //特效模块在此完成事件订阅；渲染器本身不认识逻辑层
-        //玩家八面体网格只与纵长比有关，构造时构建一次即可逐帧复用
+        //玩家与掉落物的八面体网格只与纵长比有关，构造时构建一次即可逐帧复用
 }
 
 //推进表现层一帧
@@ -590,6 +611,10 @@ void Renderer::draw_play(const frame_view& view) const
 
         draw_map_border();
 
+        //掉落物最先落地（经验晶粒贴地，位于所有实体之下）
+        if (view.drops != nullptr)
+                draw_drops(*view.drops);
+
         //投射物本体
         if (view.projectiles != nullptr)
                 draw_projectiles(*view.projectiles);
@@ -620,7 +645,10 @@ void Renderer::draw_play(const frame_view& view) const
         draw_hud(view);
         draw_notices(view);
 
-        //受击红闪在最上层（压过 HUD，强化"被打中"的反馈）
+        //伤害数字：世界坐标投影到屏幕后按设计单位绘制，压过 HUD 但不遮挡红闪
+        effects.draw_damage_text();
+
+        //受击红闪与升级光环在最上层（强化"被打中 / 升级"的反馈）
         effects.draw_flash();
 
         EndMode2D();
@@ -788,10 +816,12 @@ void Renderer::draw_enemies(vector<enemy>& list) const
                         continue;
 
                 //按类型取色，受击期间整体闪白
+                bool boss = (foe.kind == enemy_kind::boss);
                 bool elite = (foe.kind == enemy_kind::elite);
-                Color body = elite ? color_elite : color_normal;
-                Color core = elite ? color_elite_core : color_normal_core;
-                Color claw = color_elite_claw;
+                Color body = boss ? color_boss : (elite ? color_elite : color_normal);
+                Color core = boss ? color_boss_core
+                        : (elite ? color_elite_core : color_normal_core);
+                Color claw = boss ? color_boss_horn : color_elite_claw;
                 if (foe.flash > 0.0f)
                 {
                         body = color_flash;
@@ -801,29 +831,31 @@ void Renderer::draw_enemies(vector<enemy>& list) const
 
                 Vector2 center{ foe.pos.x, foe.pos.y };
 
-                //身高（3D 的 y 方向）：精英整体大一号
-                float body_h = elite ? setting::elite_render_height : setting::enemy_render_height;
+                //身高（3D 的 y 方向）：首领整体最大，精英次之
+                float body_h = boss ? setting::boss_render_height
+                        : (elite ? setting::elite_render_height : setting::enemy_render_height);
 
                 float offset_x = foe.pos.x - focus.x;
                 float offset_y = foe.pos.y - focus.y;
                 bool detail = (offset_x * offset_x + offset_y * offset_y)
                         <= detail_range * detail_range;
 
-                //发光底衬：精英更亮更大以突出威胁等级
+                //发光底衬：首领最亮最大，精英次之
+                float pool_scale = boss ? 3.0f : (elite ? 2.6f : 1.9f);
+                float pool_glow = boss ? 0.26f : (elite ? 0.22f : 0.14f);
                 BeginBlendMode(BLEND_ADDITIVE);
-                draw_ground_pool(foe.pos, foe.radius * (elite ? 2.6f : 1.9f),
-                        fade_glow(core, elite ? 0.22f : 0.14f));
+                draw_ground_pool(foe.pos, foe.radius * pool_scale, fade_glow(core, pool_glow));
                 EndBlendMode();
 
-                //精英在地面补一圈外环，使威胁等级一眼可辨
-                if (elite)
+                //首领与精英在地面补一圈外环，使威胁等级一眼可辨
+                if (boss)
+                        draw_ground_ring(foe.pos, foe.radius + 12.0f, 0.0f, color_boss_core);
+                else if (elite)
                         draw_ground_ring(foe.pos, foe.radius + 5.0f, 0.0f, color_elite_core);
 
                 /*
                 朝向：敌人每帧朝玩家重算速度方向，故速度方向即"面朝方向"。
-                小兵是球体，朝向只喂给条带相位；精英的双臂沿该朝向向前探出、爪在身前张开，
-                于是它始终像伸手抓向玩家。摆臂相位取世界坐标，
-                避免整群敌人同步摆臂而被一眼看穿
+                首领取"站桩弹幕塔"形态，速度为 0，此时 face 兜底为 +X（朝向不影响其表现）
                 */
                 float face_x = 1.0f;
                 float face_z = 0.0f;
@@ -838,8 +870,10 @@ void Renderer::draw_enemies(vector<enemy>& list) const
                 float side_x = -face_z;
                 float side_z = face_x;
 
-                //两套语汇各自成型：小兵只有球与箍带，精英只有棱晶、晶刺与爪
-                if (elite)
+                //三套语汇各自成型：小兵球与箍带、精英棱晶与爪、首领嵌套核心与环带
+                if (boss)
+                        draw_boss_foe(center, foe.radius, body_h, detail, now);
+                else if (elite)
                         draw_elite_foe(center, foe.radius, body_h, side_x, side_z, detail,
                                 body, core, claw, now, foe.pos.x + foe.pos.y);
                 else
@@ -899,15 +933,164 @@ void Renderer::draw_projectiles(vector<projectile>& list) const
         }
 }
 
+//绘制掉落物
+void Renderer::draw_drops(vector<drop>& list) const
+{
+        //可视区裁剪（掉落物数量可达数百，先按视野剔除）
+        const vec2& focus = view::focus();
+        float cull_w = view::visible_half_width() + 40.0f;
+        float cull_h = view::visible_half_height() + 40.0f;
+
+        float now = static_cast<float>(GetTime());
+
+        for (drop& d : list)
+        {
+                //已回收槽位跳过
+                if (!d.valid())
+                        continue;
+
+                if (fabs(d.pos.x - focus.x) > cull_w || fabs(d.pos.y - focus.y) > cull_h)
+                        continue;
+
+                //档位决定颜色：小经验青绿、中经验金、大经验品红
+                Color body = color_drop_small;
+                if (d.kind == drop_kind::medium)
+                        body = color_drop_medium;
+                else if (d.kind == drop_kind::large)
+                        body = color_drop_large;
+
+                //上下浮动（相位掺入横坐标，使成片掉落物此起彼伏而非整体呼吸）
+                float y = setting::drop_render_height
+                        + sinf(now * setting::drop_float_speed + d.pos.x * 0.07f)
+                        * setting::drop_float_amp;
+
+                //半径按掉落半径派生：看起来多大与实际拾取判定成同一比例
+                float radius = d.radius * setting::drop_octa_radius_scale;
+
+                //贴地光池：让"这里有东西可捡"在俯视下也一眼可见
+                BeginBlendMode(BLEND_ADDITIVE);
+                draw_ground_pool(d.pos, d.radius * 2.0f, fade_glow(body, 0.20f));
+                EndBlendMode();
+
+                //本体：竖直菱形八面体，绕竖直轴自转
+                octahedron_draw(drop_octa, Vector3{ d.pos.x, y, d.pos.y }, radius, d.spin,
+                        1.0f, body);
+        }
+}
+
+//绘制首领本体
+void Renderer::draw_boss_foe(Vector2 center, float radius, float body_h, bool detail,
+        float now) const
+{
+        //体半径与体高的简写
+        float R = radius;
+        float H = body_h;
+
+        //核心：最宽半径与向上下收尖的距离（竖直长八面体）
+        float core_r = R * setting::boss_core_radius_scale;
+        float core_tip = core_r * setting::boss_core_elongation;
+        //核心中心高度：由收尖距离上推，保证下尖落在贴地之上
+        float core_y = core_tip + H * 0.10f;
+
+        /*
+        三层嵌套核心：由外到内逐层收缩并转亮
+        <1>外层近黑紫（剪影厚重），内层转青紫，形成"外壳包着一团能量"的层次
+        <2>每层都是上下两段四棱锥对拼，四棱对应八面体的八个三角面
+        <3>逐层收缩比例取 boss_core_layer_scale，收敛快于线性，故内层很小而集中
+        */
+        float layer_r = core_r;
+        float layer_tip = core_tip;
+        Color layer_color = color_boss;
+
+        for (int layer = 0; layer < 3; layer++)
+        {
+                DrawCylinderEx(Vector3{ center.x, core_y, center.y },
+                        Vector3{ center.x, core_y + layer_tip, center.y }, layer_r, R * 0.05f,
+                        4, layer_color);
+                DrawCylinderEx(Vector3{ center.x, core_y, center.y },
+                        Vector3{ center.x, core_y - layer_tip, center.y }, layer_r, R * 0.05f,
+                        4, layer_color);
+
+                layer_r *= setting::boss_core_layer_scale;
+                layer_tip *= setting::boss_core_layer_scale;
+                layer_color = color_boss_core;
+        }
+
+        //核心中心的加性亮核：让"能量核心"在远距离也读得出来
+        BeginBlendMode(BLEND_ADDITIVE);
+        DrawSphereEx(Vector3{ center.x, core_y, center.y }, core_r * 0.8f, 6, 6,
+                fade_glow(color_boss_core, 0.40f));
+        EndBlendMode();
+
+        /*
+        外环晶棱：绕竖直轴均匀铺开、自核心下方向斜外上方伸出的长棱
+        <1>根节点取核心下部，尖端取体半径之外，读作"张开的骨刺"
+        <2>整体随缓慢自转，避免正面看时晶棱凝固成一个静止的星形
+        */
+        for (int i = 0; i < setting::boss_lattice_count; i++)
+        {
+                float az = 6.2831853f * static_cast<float>(i)
+                        / static_cast<float>(setting::boss_lattice_count) + now * 0.15f;
+                float dx = cosf(az);
+                float dz = sinf(az);
+
+                Vector3 root{ center.x + dx * core_r * 0.90f, core_y - core_tip * 0.30f,
+                        center.y + dz * core_r * 0.90f };
+                Vector3 tip{ center.x + dx * R * 1.05f, core_y + core_tip * 0.90f,
+                        center.y + dz * R * 1.05f };
+
+                DrawCylinderEx(root, tip, R * 0.090f, R * 0.020f, 4, color_boss_edge);
+        }
+
+        //悬浮环带与顶冠双角属"近看才有"的细节，远距离省下这一层图元
+        if (!detail)
+                return;
+
+        //悬浮环带：水平细圆环，沿核心上下分布并随高度收窄
+        for (int i = 0; i < setting::boss_halo_count; i++)
+        {
+                float t = static_cast<float>(i) / static_cast<float>(setting::boss_halo_count);
+                float halo_y = core_y + (t - 0.5f) * core_tip * 1.60f;
+                float halo_r = R * setting::boss_halo_radius_scale
+                        * (1.0f - 0.18f * fabsf(t - 0.5f) * 2.0f);
+
+                BeginBlendMode(BLEND_ADDITIVE);
+                DrawCircle3D(Vector3{ center.x, halo_y, center.y }, halo_r,
+                        Vector3{ 1.0f, 0.0f, 0.0f }, 90.0f, fade_glow(color_boss_edge, 0.55f));
+                EndBlendMode();
+        }
+
+        //顶冠双角：自核心上部斜向上外伸出，角尖转亮品红
+        for (int i = 0; i < setting::boss_horn_count; i++)
+        {
+                float sign = (i == 0) ? -1.0f : 1.0f;
+
+                float dx = sign * 0.55f;
+                float dz = -0.25f;
+                float dy = 1.00f;
+                float dn = sqrtf(dx * dx + dy * dy + dz * dz);
+                dx /= dn;
+                dy /= dn;
+                dz /= dn;
+
+                Vector3 root{ center.x + dx * core_r * 0.50f, core_y + core_tip * 0.90f,
+                        center.y + dz * core_r * 0.50f };
+                Vector3 tip{ root.x + dx * H * 0.55f, root.y + dy * H * 0.55f,
+                        root.z + dz * H * 0.55f };
+
+                DrawCylinderEx(root, tip, R * 0.16f, R * 0.02f, 4, color_boss_horn);
+        }
+}
+
 //绘制 HUD
 void Renderer::draw_hud(const frame_view& view) const
 {
         //布局高（设计单位，恒等于设计高；HUD 纵向定位据此而来）
         float layout_h = view::layout_height();
 
-        //---------- 左上信息面板：底板 + 左侧强调条 + 三行文本 ----------
+        //---------- 左上信息面板：底板 + 左侧强调条 + 四行文本 ----------
         constexpr float panel_w = 236.0f;
-        constexpr float panel_h = 104.0f;
+        constexpr float panel_h = 132.0f;
         float panel_x = hud_margin - 8.0f;
         float panel_y = 8.0f;
 
@@ -924,6 +1107,10 @@ void Renderer::draw_hud(const frame_view& view) const
         ui_font::draw(TextFormat(text::hud_wave, view.wave), hud_margin + 4.0f, 56.0f,
                 hud_small_size, color_text_dim);
         ui_font::draw(TextFormat(text::hud_kills, view.kills), hud_margin + 4.0f, 82.0f,
+                hud_small_size, color_text_dim);
+
+        //等级（面板内第四行）
+        ui_font::draw(TextFormat(text::hud_level, view.level), hud_margin + 4.0f, 108.0f,
                 hud_small_size, color_text_dim);
 
         //---------- 左下生命条：圆角底槽 + 随比例变色的前景 + 刻度 ----------
@@ -977,6 +1164,86 @@ void Renderer::draw_hud(const frame_view& view) const
                 //数值
                 ui_font::draw(TextFormat(text::hud_hp, hero->hp, hero->max_hp), bar_x,
                         bar_y - 26.0f, hud_hp_size, color_text);
+        }
+
+        //---------- 左下经验条：细条 + 右对齐数值（位于生命条之上）----------
+        {
+                constexpr float xp_width = 260.0f;
+                constexpr float xp_height = 8.0f;
+                float xp_x = hud_margin;
+                float xp_y = layout_h - 84.0f;
+
+                //升级进度（分母恒为正）
+                float xp_ratio = (view.xp_need > 0)
+                        ? static_cast<float>(view.xp) / static_cast<float>(view.xp_need)
+                        : 0.0f;
+                if (xp_ratio < 0.0f)
+                        xp_ratio = 0.0f;
+                else if (xp_ratio > 1.0f)
+                        xp_ratio = 1.0f;
+
+                DrawRectangleRounded(Rectangle{ xp_x, xp_y, xp_width, xp_height }, 0.5f, 6,
+                        color_hp_back);
+
+                if (xp_ratio > 0.0f)
+                        DrawRectangleRounded(Rectangle{ xp_x, xp_y, xp_width * xp_ratio, xp_height },
+                                0.5f, 6, color_xp);
+
+                DrawRectangleRoundedLinesEx(Rectangle{ xp_x, xp_y, xp_width, xp_height }, 0.5f, 6,
+                        1.0f, color_text_dim);
+
+                ui_font::draw_right(TextFormat(text::hud_xp, view.xp, view.xp_need),
+                        xp_x + xp_width, xp_y - 24.0f, hud_hp_size, color_text_dim);
+        }
+
+        //---------- 顶部首领血条（仅首领在场时出现）----------
+        if (view.boss != nullptr && view.boss->hp > 0)
+        {
+                const enemy& boss = *view.boss;
+
+                constexpr float boss_bar_w = 560.0f;
+                constexpr float boss_bar_h = 20.0f;
+                float bar_x = (view::layout_width() - boss_bar_w) * 0.5f;
+                float bar_y = 44.0f;
+
+                //剩余比例（分母恒为正）
+                float ratio = (boss.max_hp > 0)
+                        ? static_cast<float>(boss.hp) / static_cast<float>(boss.max_hp)
+                        : 0.0f;
+                if (ratio < 0.0f)
+                        ratio = 0.0f;
+                else if (ratio > 1.0f)
+                        ratio = 1.0f;
+
+                DrawRectangleRounded(Rectangle{ bar_x, bar_y, boss_bar_w, boss_bar_h }, 0.4f, 6,
+                        color_boss_hp_back);
+
+                float fill_w = boss_bar_w * ratio;
+                if (fill_w > 0.0f)
+                        DrawRectangleRounded(Rectangle{ bar_x, bar_y, fill_w, boss_bar_h }, 0.4f, 6,
+                                color_boss_hp);
+
+                //阶段分界刻度：按阶段数等分，便于对照"还剩几个阶段"
+                for (int i = 1; i < setting::boss_phase_count; i++)
+                {
+                        float tick_x = bar_x + boss_bar_w * (static_cast<float>(i)
+                                / static_cast<float>(setting::boss_phase_count));
+                        DrawLineV(Vector2{ tick_x, bar_y + 2.0f },
+                                Vector2{ tick_x, bar_y + boss_bar_h - 2.0f },
+                                Color{ 0, 0, 0, 140 });
+                }
+
+                DrawRectangleRoundedLinesEx(Rectangle{ bar_x, bar_y, boss_bar_w, boss_bar_h }, 0.4f,
+                        6, 2.0f, color_boss_edge);
+
+                //阶段文字（血条之上居中）
+                float center_x = view::layout_width() * 0.5f;
+                ui_font::draw_center(TextFormat(text::hud_boss_phase, boss.phase + 1), center_x,
+                        bar_y - 24.0f, hud_hp_size, color_boss_edge);
+
+                //名称（血条之下居中）
+                ui_font::draw_center(text::hud_boss, center_x, bar_y + boss_bar_h + 6.0f,
+                        hud_small_size, color_text);
         }
 }
 

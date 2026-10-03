@@ -53,6 +53,9 @@ namespace Stardust_Barrage
                 //累计出膛数
                 int shot_num = 0;
 
+                //随机数生成器（引擎层 PCG32；供暴击判定使用）
+                engine::Random_Generator<int64_t> rng;
+
                 //事件节点（必须最后声明：其构造会登记本模块的发送通道与密钥）
                 Event_Node node;
         };

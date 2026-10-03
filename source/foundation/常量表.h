@@ -80,6 +80,10 @@ namespace Stardust_Barrage::setting
         inline constexpr float weapon_bullet_radius = 4.0f;
         //射程（像素，决定弹丸存活时长）
         inline constexpr float weapon_range = 420.0f;
+        //多重弹的发散全角（度）：多发弹以瞄准方向为中心在该角度内均匀散开
+        inline constexpr float weapon_multishot_spread_deg = 14.0f;
+        //单发弹丸最多可命中的敌人数（1 次直击 + 最多 3 次穿透，与卡池穿透上限一致）
+        inline constexpr int weapon_hit_cap = 4;
 
         //========================================================================
         // 五、敌人
@@ -192,6 +196,10 @@ namespace Stardust_Barrage::setting
         inline constexpr float star_render_height = 4.0f;
         //地面光环与光池离地高度（略高于地面，避免与网格线重叠闪烁）
         inline constexpr float ground_ring_height = 1.0f;
+        //首领球心离地高度（体量最大，离地最高）
+        inline constexpr float boss_render_height = 62.0f;
+        //掉落物球心离地高度
+        inline constexpr float drop_render_height = 10.0f;
 
         //========================================================================
         // 十二、地表与植被（纯呈现，不参与任何玩法判定）
@@ -278,10 +286,10 @@ namespace Stardust_Barrage::setting
         inline constexpr float hero_octa_edge_lift = 1.006f;
 
         //小怪球体的环数与分段数（两者相乘决定球面面数）
-        inline constexpr int mob_sphere_rings = 8;
-        inline constexpr int mob_sphere_slices = 8;
+        inline constexpr int mob_sphere_rings = 12;
+        inline constexpr int mob_sphere_slices = 16;
         //小怪球体外包裹条带的数量
-        inline constexpr int mob_band_count = 3;
+        inline constexpr int mob_band_count = 4;
         //单条包裹条带的段数（每段一根细柱，段数越多弧线越平滑）
         inline constexpr int mob_band_segment = 4;
         //包裹条带两端超出球面的比例，形成翘角
@@ -306,6 +314,117 @@ namespace Stardust_Barrage::setting
         inline constexpr int elite_skirt_spike_count = 7;
         //核心表面斜向能量条的数量
         inline constexpr int elite_core_band_count = 2;
+
+        //首领核心赤道半径 ÷ 体半径（收窄以显瘦长，与精英同语汇但更厚重）
+        inline constexpr float boss_core_radius_scale = 0.62f;
+        //首领核心上下尖端距离 ÷ 赤道半径
+        inline constexpr float boss_core_elongation = 1.30f;
+        //首领三层嵌套核心的内层收缩比例（逐层乘该值）
+        inline constexpr float boss_core_layer_scale = 0.62f;
+        //首领外环晶棱数量（自核心向外斜伸的长棱）
+        inline constexpr int boss_lattice_count = 6;
+        //首领悬浮环带数量
+        inline constexpr int boss_halo_count = 3;
+        //首领悬浮环带半径 ÷ 体半径
+        inline constexpr float boss_halo_radius_scale = 1.32f;
+        //首领双角数量
+        inline constexpr int boss_horn_count = 2;
+
+        //掉落物呈现：菱形八面体赤道半径 ÷ 掉落半径
+        inline constexpr float drop_octa_radius_scale = 1.30f;
+        //掉落物菱形纵长比（大于 1 即竖直拉长，读作"晶粒"）
+        inline constexpr float drop_octa_height_scale = 1.60f;
+        //掉落物上下浮动幅度（世界单位）
+        inline constexpr float drop_float_amp = 4.0f;
+        //掉落物上下浮动频率（弧度/秒）
+        inline constexpr float drop_float_speed = 2.6f;
+
+        //========================================================================
+        // 十四、成长与掉落（玩法参数）
+        //    升级所需经验为几何递推：need(level) = 基础值 x 增长系数^(level-1) x 设置系数。
+        //    用几何而非线性，是为了让后期升级速度自然放缓，而不必额外写"经验通胀"逻辑；
+        //    各倍率另受设置项（经验获取倍率 / 升级所需经验系数）缩放，二者此处不重复表达
+        //========================================================================
+
+        //升到 2 级所需经验（level=1 时的需求）
+        inline constexpr float xp_need_base = 6.0f;
+        //每级经验需求的几何增长系数
+        inline constexpr float xp_need_growth = 1.32f;
+        //等级上限（防数值与文案溢出）
+        inline constexpr int level_cap = 99;
+
+        //掉落物初始抛散速度（像素/秒）
+        inline constexpr float drop_spawn_speed = 110.0f;
+        //掉落物抛散速度的阻尼系数（每秒衰减比例，越大越快停下）
+        inline constexpr float drop_move_damping = 2.4f;
+        //掉落物初始抛散半径（像素）：同一次掉落的多颗按该半径均匀铺开
+        inline constexpr float drop_scatter_radius = 20.0f;
+        //掉落物半径（像素，呈现与拾取判定共用）
+        inline constexpr float drop_radius = 5.0f;
+        //掉落物存活时长（秒）——超时自动消失，避免战后残渣无限堆积
+        inline constexpr float drop_life = 14.0f;
+        //掉落物自转角速度（弧度/秒，纯呈现）
+        inline constexpr float drop_spin_speed = 2.4f;
+        //吸附半径（像素）：进入该范围后掉落物主动朝玩家靠拢
+        inline constexpr float drop_attract_radius = 96.0f;
+        //吸附速度（像素/秒）
+        inline constexpr float drop_attract_speed = 460.0f;
+
+        //小兵掉落数量与单颗经验值
+        inline constexpr int normal_drop_count = 1;
+        inline constexpr int normal_drop_value = 2;
+        //精英掉落数量与单颗经验值
+        inline constexpr int elite_drop_count = 4;
+        inline constexpr int elite_drop_value = 4;
+        //首领掉落数量与单颗经验值
+        inline constexpr int boss_drop_count = 12;
+        inline constexpr int boss_drop_value = 10;
+
+        //========================================================================
+        // 十五、首领 Boss（玩法参数）
+        //    首领取"站桩弹幕塔"形态：不移动、接触伤害高、按血量三段切换弹幕模式。
+        //    出现周期为难度档位间隔，运行时取设置项（默认值见本组），
+        //    故本组只给出"给出场与弹幕"所需的固定数值
+        //========================================================================
+
+        //首领出现的难度档位间隔（默认值；运行时以设置项为准）
+        inline constexpr int boss_wave_interval = 5;
+        //首领半径
+        inline constexpr float boss_radius = 54.0f;
+        //首领生命
+        inline constexpr int boss_hp = 3200;
+        //首领移动速度（0 为站桩）
+        inline constexpr float boss_speed = 0.0f;
+        //首领接触伤害
+        inline constexpr int boss_contact_damage = 12;
+        //首领击杀得分
+        inline constexpr int boss_score = 500;
+        //首领阶段数（按血量均分）
+        inline constexpr int boss_phase_count = 3;
+        //首领出场位置与玩家的距离（像素）
+        inline constexpr float boss_spawn_distance = 300.0f;
+        //首领在场期间普通敌人投放速率的缩放比例（压低杂兵压力，让玩家专注破 Boss）
+        inline constexpr float boss_spawn_rate_scale = 0.45f;
+
+        //首领弹幕：半径 / 速度 / 伤害 / 存活时长
+        inline constexpr float boss_bullet_radius = 6.0f;
+        inline constexpr float boss_bullet_speed = 200.0f;
+        inline constexpr int boss_bullet_damage = 5;
+        inline constexpr float boss_bullet_life = 6.0f;
+
+        //各阶段弹幕节拍（秒）——阶段越高越密
+        inline constexpr float boss_pattern_interval_1 = 1.60f;
+        inline constexpr float boss_pattern_interval_2 = 1.30f;
+        inline constexpr float boss_pattern_interval_3 = 1.05f;
+        //环形弹幕发数（阶段一、三）
+        inline constexpr int boss_ring_count = 18;
+        //扇形弹幕发数与其张角（度）
+        inline constexpr int boss_fan_count = 7;
+        inline constexpr float boss_fan_spread_deg = 52.0f;
+        //螺旋弹幕每拍的角度偏移（度）——每拍在上一拍基础上再转该角度，形成螺旋
+        inline constexpr float boss_spiral_step_deg = 17.0f;
+        //双重螺旋中第二环相对第一环的角度偏移（度）
+        inline constexpr float boss_double_ring_offset_deg = 11.0f;
 }
 
 #endif

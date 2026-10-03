@@ -48,8 +48,12 @@ namespace Stardust_Barrage
                 //敌人接触与敌弹 → 玩家
                 void harm_to_player(Entity_Store& store);
 
-                //发布命中事件（pos 为命中点，供表现层生成火花）
-                void publish_hit(uint64_t target, enemy_kind kind, int damage, const vec2& pos);
+                //击杀掉落：按敌人类型在死亡点生成掉落物（生成与规则分离，吸收在成长系统）
+                void spawn_drops(Entity_Store& store, enemy_kind kind, const vec2& pos);
+
+                //发布命中事件（pos 为命中点，供表现层生成火花；crit 供表现层放大伤害数字）
+                void publish_hit(uint64_t target, enemy_kind kind, int damage, const vec2& pos,
+                        bool crit);
                 //发布击杀事件
                 void publish_death(uint64_t target, enemy_kind kind, int score, const vec2& pos);
                 //发布玩家受击事件

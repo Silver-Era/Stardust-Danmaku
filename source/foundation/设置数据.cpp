@@ -71,4 +71,20 @@ void config::replace(const settings& value)
                 clamp_float(current.window.view_zoom, view_zoom_min, view_zoom_max);
         current.window.resolution_index =
                 clamp_int(current.window.resolution_index, 0, resolution_count - 1);
+
+        //---------- 渲染组（帧率上限）----------
+        current.render.fps_limit =
+                clamp_int(current.render.fps_limit, fps_limit_min, fps_limit_max);
+
+        //---------- 成长组 ----------
+        current.progression.xp_gain_mul =
+                clamp_float(current.progression.xp_gain_mul, xp_gain_mul_min, xp_gain_mul_max);
+        current.progression.xp_need_scale =
+                clamp_float(current.progression.xp_need_scale, xp_need_scale_min, xp_need_scale_max);
+        current.progression.pickup_radius_mul =
+                clamp_float(current.progression.pickup_radius_mul, pickup_radius_mul_min,
+                        pickup_radius_mul_max);
+        current.progression.boss_wave_interval =
+                clamp_int(current.progression.boss_wave_interval, boss_wave_interval_min,
+                        boss_wave_interval_max);
 }
