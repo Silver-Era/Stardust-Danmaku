@@ -6,7 +6,7 @@ namespace engine
 {
     //四叉树合并_____收集候选组合
     template<typename T>
-    void Quadtree_Manager<T>::quedtree_merge_collect(std::vector<std::vector<tree_record<T>*>>& receiver)
+    void Quadtree_Manager<T>::quadtree_merge_collect(std::vector<std::vector<Tree_Record<T>*>>& receiver) const
     {
         //简化表示路径
         auto& max_tree_size = settings.max_tree_size;
@@ -26,7 +26,7 @@ namespace engine
             expand_level++;
 
         //不同扩大级数四叉树存储
-        std::vector<std::vector<tree_record<T>*>> level_tree_group(expand_level + 1);
+        std::vector<std::vector<Tree_Record<T>*>> level_tree_group(expand_level + 1);
         //四叉树大小存储
         uint64_t tree_size;
 
@@ -48,7 +48,7 @@ namespace engine
         }
 
         //数量筛选通过四叉树存储——同级四叉树
-        std::vector<std::vector<tree_record<T>*>> level_qualified_tree{};
+        std::vector<std::vector<Tree_Record<T>*>> level_qualified_tree{};
 
         //筛选数量符合可合并最低条件的四叉树组合
         for (int filter_index = 0; filter_index < level_tree_group.size(); filter_index++)
@@ -60,7 +60,7 @@ namespace engine
         }
 
         //相邻四叉树存储
-        std::vector<tree_record<T>*> next_trees{};
+        std::vector<Tree_Record<T>*> next_trees{};
 
         //筛选相邻四叉树数量符合要求的四叉树
         for (int group_index = 0; group_index < level_qualified_tree.size(); group_index++)
@@ -72,7 +72,7 @@ namespace engine
             for (int filter_index = 0; filter_index < candidate_trees.size(); filter_index++)
             {
                 //获取当前主体四叉树信息
-                tree_record<T>* center_tree = candidate_trees[filter_index];
+                Tree_Record<T>* center_tree = candidate_trees[filter_index];
 
                 //重置相邻四叉树集合
                 next_trees.clear();
@@ -97,8 +97,8 @@ namespace engine
 
     //四叉树合并_____精确筛选组合
     template<typename T>
-    void Quadtree_Manager<T>::quedtree_merge_filter(const std::vector<std::vector<tree_record<T>*>>& candidate,
-        std::vector<std::vector<tree_record<T>*>>& receiver)
+    void Quadtree_Manager<T>::quadtree_merge_filter(const std::vector<std::vector<Tree_Record<T>*>>& candidate,
+        std::vector<std::vector<Tree_Record<T>*>>& receiver) const
     {
         //筛选思路：
                 //穷举法----提前计算各种可能出现合并四叉树中心
@@ -119,7 +119,7 @@ namespace engine
         uint64_t offset;
 
         // ===== 修改点：改为按指针去重 =====
-        std::unordered_set<tree_record<T>*> used_trees{};
+        std::unordered_set<Tree_Record<T>*> used_trees{};
 
         //计算可能根节点坐标并筛选符合条件的四叉树
         for (int calcu_index = 0; calcu_index < candidate.size(); calcu_index++)
@@ -152,10 +152,10 @@ namespace engine
             possible_root.push_back({ center_tree_root.X - offset, center_tree_root.Y - offset });
 
             //四叉树索引集合
-            int indexs[3];
+            int indices[3];
             //初始化索引集合
             for (int time = 0; time < 3; time++)
-                indexs[time] = (time + 1);
+                indices[time] = (time + 1);
             //四叉树集合平均根节点坐标存储
             Point2d average_root = { 0.5, 0.5 };
 
@@ -163,18 +163,18 @@ namespace engine
             bool is_mergeable_group_found = false;
 
             //寻找可合并组合
-            for (; indexs[0] < tree_group.size() - 2 && is_mergeable_group_found == false;)
+            for (; indices[0] < tree_group.size() - 2 && is_mergeable_group_found == false;)
             {
                 //重置四叉树集合根节点X坐标
                 average_root.X = (center_tree_root.X +
-                    tree_group[indexs[0]]->root.X +
-                    tree_group[indexs[1]]->root.X +
-                    tree_group[indexs[2]]->root.X) / 4.0f;
+                    tree_group[indices[0]]->root.X +
+                    tree_group[indices[1]]->root.X +
+                    tree_group[indices[2]]->root.X) / 4.0f;
                 //重置四叉树集合根节点Y坐标
                 average_root.Y = (center_tree_root.Y +
-                    tree_group[indexs[0]]->root.Y +
-                    tree_group[indexs[1]]->root.Y +
-                    tree_group[indexs[2]]->root.Y) / 4.0f;
+                    tree_group[indices[0]]->root.Y +
+                    tree_group[indices[1]]->root.Y +
+                    tree_group[indices[2]]->root.Y) / 4.0f;
 
                 //筛选可合并组合
                 for (int filter_index = 0; filter_index < possible_root.size(); filter_index++)
@@ -189,7 +189,7 @@ namespace engine
                         for (int filter_time = 0; filter_time < 3; filter_time++)
                         {
                             //若检查出被排除四叉树（指针在集合中）
-                            if (used_trees.count(tree_group[indexs[filter_time]]))
+                            if (used_trees.count(tree_group[indices[filter_time]]))
                             {
                                 //标记组合不可记录
                                 is_recordable = false;
@@ -201,12 +201,12 @@ namespace engine
                         if (is_recordable == true)
                         {
                             //四叉树拷贝缓冲区
-                            std::vector<tree_record<T>*> buffer;
+                            std::vector<Tree_Record<T>*> buffer;
                             //拷贝目标四叉树
                             buffer.push_back(tree_group.front());
-                            buffer.push_back(tree_group[indexs[0]]);
-                            buffer.push_back(tree_group[indexs[1]]);
-                            buffer.push_back(tree_group[indexs[2]]);
+                            buffer.push_back(tree_group[indices[0]]);
+                            buffer.push_back(tree_group[indices[1]]);
+                            buffer.push_back(tree_group[indices[2]]);
                             //记录可合并组合
                             receiver.push_back(buffer);
                             //记录排除筛选组合（插入所有四棵树的指针）
@@ -221,16 +221,16 @@ namespace engine
                 }
 
                 // 索引自增
-                indexs[2]++;
+                indices[2]++;
 
                 // 校准进位（确保索引递增且不越界）
-                if (indexs[2] >= static_cast<int>(tree_group.size())) {
-                    ++indexs[1];
-                    indexs[2] = indexs[1] + 1;
-                    if (indexs[1] >= static_cast<int>(tree_group.size()) - 1) {
-                        ++indexs[0];
-                        indexs[1] = indexs[0] + 1;
-                        indexs[2] = indexs[1] + 1;
+                if (indices[2] >= static_cast<int>(tree_group.size())) {
+                    ++indices[1];
+                    indices[2] = indices[1] + 1;
+                    if (indices[1] >= static_cast<int>(tree_group.size()) - 1) {
+                        ++indices[0];
+                        indices[1] = indices[0] + 1;
+                        indices[2] = indices[1] + 1;
                     }
                 }
             }
@@ -239,107 +239,95 @@ namespace engine
 
     //四叉树合并总函数
     template<typename T>
-    void Quadtree_Manager<T>::qurdtree_merge(void)
+    void Quadtree_Manager<T>::quadtree_merge(void)
     {
-        //若外界已经设置前置需求接口
-        //则开始四叉树合并
-        if (copy)
+        //简化表示路径
+        auto& is_cache_enabled = settings.is_cache_enabled;
+
+        //高速缓存状态操作标志位
+        bool is_cache_operate = false;
+
+        //若高速缓存正在生效
+        if (is_cache_enabled == true)
+        {
+            //设置高速缓存失效
+            is_cache_enabled = false;
+            //设置高速缓存操作位
+            is_cache_operate = true;
+        }
+
+        //分类筛选合格四叉树
+        std::vector<std::vector<Tree_Record<T>*>> classified_tree{};
+        //确认筛选合格四叉树
+        std::vector<std::vector<Tree_Record<T>*>> verified_tree{};
+        //待合并四叉树分类
+        quadtree_merge_collect(classified_tree);
+        //待合并四叉树确认筛选
+        quadtree_merge_filter(classified_tree, verified_tree);
+
+        //新四叉树根节点坐标存储
+        Point2d new_root{ 0.5,0.5 };
+        //区块数据缓冲区
+        std::vector<std::shared_ptr<Tree_Chunk_Data<T>>> buffer{};
+        //待合并/卸载四叉树序列索引存储
+        std::vector<uint64_t> indexs{};
+
+        //合并四叉树
+        for (int merge_time = 0; merge_time < verified_tree.size(); merge_time++)
         {
             //简化表示路径
-            auto& is_cache_enabled = settings.is_cache_enabled;
+            auto& tree_group = verified_tree[merge_time];
 
-            //高速缓存状态操作标志位
-            bool is_cache_operate = false;
+            //重置四叉树根节点坐标
+            new_root.X = (tree_group[0]->root.X + tree_group[1]->root.X +
+                tree_group[2]->root.X + tree_group[3]->root.X) / 4;
+            new_root.Y = (tree_group[0]->root.Y + tree_group[1]->root.Y +
+                tree_group[2]->root.Y + tree_group[3]->root.Y) / 4;
 
-            //若高速缓存正在生效
-            if (is_cache_enabled == true)
-            {
-                //设置高速缓存失效
-                is_cache_enabled = false;
-                //设置高速缓存操作位
-                is_cache_operate = true;
-            }
+            //创建新四叉树
+            quadtree_build(new_root, tree_group.front()->size * 2);
+            std::optional<uint64_t> new_tree_index = quadtree_index_seek(new_root);
+            //若新四叉树创建失败
+            if (!new_tree_index.has_value())
+                continue;
+            //获取新四叉树
+            auto* new_tree = X_sequence[new_tree_index.value()];
 
-            //分类筛选合格四叉树
-            std::vector<std::vector<tree_record<T>*>> classfied_tree{};
-            //确认筛选合格四叉树
-            std::vector<std::vector<tree_record<T>*>> varified_tree{};
-            //待合并四叉树分类
-            quedtree_merge_collect(classfied_tree);
-            //待合并四叉树确认筛选
-            quedtree_merge_filter(classfied_tree, varified_tree);
-
-            //新四叉树根节点坐标存储
-            Point2d new_root{ 0.5,0.5 };
-            //区块数据缓冲区
-            std::vector<tree_chunk_data<T>*> buffer{};
-            //待合并/卸载四叉树序列索引存储
-            std::vector<int64_t> index_set{};
-
-            //合并四叉树
-            for (int merge_time = 0; merge_time < varified_tree.size(); merge_time++)
+            //数据迁移结果
+            std::shared_ptr<Tree_Chunk_Data<T>> ptr_data;
+            //待合并四叉树范围存储
+            Rect2l merged_tree_range{};
+            //重置待合并四叉树索引集合
+            indexs.clear();
+            //迁移区块数据
+            for (int seek_time = 0; seek_time < tree_group.size(); seek_time++)
             {
                 //简化表示路径
-                auto& tree_group = varified_tree[merge_time];
-
-                //重置四叉树根节点坐标
-                new_root.X = (tree_group[0]->root.X + tree_group[1]->root.X +
-                    tree_group[2]->root.X + tree_group[3]->root.X) / 4;
-                new_root.Y = (tree_group[0]->root.Y + tree_group[1]->root.Y +
-                    tree_group[2]->root.Y + tree_group[3]->root.Y) / 4;
-
-                //创建新四叉树
-                quadtree_build(new_root, tree_group.front()->size * 2);
-                //获取新四叉树
-                auto& new_tree = X_sequence[quadtree_index_seek(new_root)];
-
-                //数据拷贝指针
-                tree_chunk_data<T>* ptr_data = nullptr;
-                //待合并四叉树范围存储
-                Rect2l merged_tree_range{};
-                //重置待合并四叉树索引集合
-                index_set.clear();
-                //复制区块数据
-                for (int seek_time = 0; seek_time < tree_group.size(); seek_time++)
-                {
-                    //简化表示路径
-                    auto& merged_tree = tree_group[seek_time];
-                    //计算待合并四叉树管理范围
-                    merged_tree->tree->manage_range_calcu(merged_tree_range, merged_tree->root, merged_tree->size);
-                    //计算待合并四叉树序列索引
-                    index_set.push_back(quadtree_index_seek(merged_tree->root));
-                    //重置区块数据缓冲区
-                    buffer.clear();
-                    //范围查询该范围内所有区块信息
-                    //此处使用不稳定查询保证不创建新区块
-                    tree_group[seek_time]->tree->range_seek(buffer, merged_tree_range, false);
-                    //使用稳定查询
-                    //拷贝区块数据
-                    for (int copy_time = 0; copy_time < buffer.size(); copy_time++)
-                    {
-                        //重置数据拷贝指针
-                        ptr_data = nullptr;
-                        //稳定查询创建新区块（节点坐标为双精度，按 64 位整数取整）
-                        new_tree->tree->block_seek(ptr_data, point_to_l(buffer[copy_time]->node), true);
-                        //若区块创建成功
-                        if (ptr_data)
-                            //复制区块数据
-                            copy(*ptr_data, *buffer[copy_time]);
-                        //若区块创建失败
-                        else
-                            continue;
-                    }
-                }
-
-                //卸载已经被合并的四叉树
-                quadtree_unload(index_set);
+                auto& merged_tree = tree_group[seek_time];
+                //计算待合并四叉树管理范围
+                merged_tree->tree->manage_range_calcu(merged_tree_range, merged_tree->root, merged_tree->size);
+                //计算待合并四叉树序列索引
+                std::optional<uint64_t> index = quadtree_index_seek(merged_tree->root);
+                if(index.has_value())
+                    indexs.push_back(index.value());
+                //重置区块数据缓冲区
+                buffer.clear();
+                //范围查询该范围内所有区块信息
+                tree_group[seek_time]->tree->seek(merged_tree_range, buffer);
+                //迁移数据
+                for (int copy_time = 0; copy_time < buffer.size(); copy_time++)
+                    //构建新树区块并迁移数据
+                    new_tree->tree->build(point_to_l(buffer[copy_time]->node), buffer[copy_time]->ptr_data);
             }
 
-            //若高速缓存操作位为真
-            if (is_cache_operate == true)
-                //设置高速缓存生效
-                is_cache_enabled = true;
+            //卸载已经被合并的四叉树
+            quadtree_unload(indexs);
         }
+
+        //若高速缓存操作位为真
+        if (is_cache_operate == true)
+            //设置高速缓存生效
+            is_cache_enabled = true;
     }
 }
 

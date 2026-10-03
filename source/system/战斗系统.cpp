@@ -17,7 +17,7 @@ using namespace Stardust_Barrage;
 
 //接入事件总线
 Combat_System::Combat_System(engine::Event_Broker& broker)
-        : node(broker, "Combat_System", vector<engine::event>{}, nullptr)
+        : node(broker, "Combat_System", vector<engine::Event>{}, nullptr)
 {
         //纯发送方：不订阅任何事件，仅使用发送通道
 }
@@ -56,13 +56,13 @@ void Combat_System::bullet_to_enemy(World& world, Entity_Store& store)
 
                 //广相：查询弹丸周围区块，搜索半径取"弹丸半径 + 最大敌人半径"
                 //这样任何可能与本弹相交的敌人都不会落在查询范围之外
-                vector<engine::tree_chunk_data<chunk_entities>*> chunks;
+                vector<shared_ptr<engine::Tree_Chunk_Data<chunk_entities>>> chunks;
                 world.query_range(shot.pos, shot.radius + setting::elite_radius, chunks);
 
                 //命中目标编号（0 为非法哨兵，表示尚未命中）
                 uint64_t hit_id = 0;
 
-                for (engine::tree_chunk_data<chunk_entities>* chunk : chunks)
+                for (const shared_ptr<engine::Tree_Chunk_Data<chunk_entities>>& chunk : chunks)
                 {
                         if (chunk == nullptr || chunk->ptr_data == nullptr)
                                 continue;
@@ -93,7 +93,7 @@ void Combat_System::bullet_to_enemy(World& world, Entity_Store& store)
                                 break;
                 }
 
-                //释放引擎为本次查询分配的区块载体
+                //清空本次查询的区块句柄（shared_ptr，容器清空即释放）
                 World::release_chunks(chunks);
 
                 //未命中：弹丸继续飞行
@@ -204,7 +204,7 @@ void Combat_System::harm_to_player(Entity_Store& store)
 //发布命中事件
 void Combat_System::publish_hit(uint64_t target, enemy_kind kind, int damage, const vec2& pos)
 {
-        shared_ptr<engine::event> evt = node.build_event(event_category_combat, event_tag_hit);
+        shared_ptr<engine::Event> evt = node.build_event(event_category_combat, event_tag_hit);
 
         //引擎 build 内部 new(nothrow)，分配失败返回空指针，必须判空
         if (evt == nullptr)
@@ -222,7 +222,7 @@ void Combat_System::publish_hit(uint64_t target, enemy_kind kind, int damage, co
 //发布击杀事件
 void Combat_System::publish_death(uint64_t target, enemy_kind kind, int score, const vec2& pos)
 {
-        shared_ptr<engine::event> evt = node.build_event(event_category_combat, event_tag_death);
+        shared_ptr<engine::Event> evt = node.build_event(event_category_combat, event_tag_death);
         if (evt == nullptr)
                 return;
 
@@ -238,7 +238,7 @@ void Combat_System::publish_death(uint64_t target, enemy_kind kind, int score, c
 //发布玩家受击事件
 void Combat_System::publish_hurt(int hp, int max_hp)
 {
-        shared_ptr<engine::event> evt = node.build_event(event_category_combat, event_tag_hurt);
+        shared_ptr<engine::Event> evt = node.build_event(event_category_combat, event_tag_hurt);
         if (evt == nullptr)
                 return;
 

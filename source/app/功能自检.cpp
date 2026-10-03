@@ -57,7 +57,7 @@ namespace
                 store.advance(0.016f);
 
                 //在敌人原处附近查询，应能取回至少一个区块
-                vector<engine::tree_chunk_data<chunk_entities>*> chunks;
+                vector<shared_ptr<engine::Tree_Chunk_Data<chunk_entities>>> chunks;
                 world.query_range({ 100.0f, 100.0f }, 40.0f, chunks);
                 bool hit = !chunks.empty();
                 World::release_chunks(chunks);
@@ -81,10 +81,10 @@ namespace
                 Hud_Notice hud(broker);
 
                 //发送方节点：无订阅需求，接入时跳过接收入口注册
-                Event_Node combat(broker, "Combat_System", vector<engine::event>{}, nullptr);
+                Event_Node combat(broker, "Combat_System", vector<engine::Event>{}, nullptr);
 
                 //精英击杀事件
-                shared_ptr<engine::event> death = combat.build_event(event_category_combat,
+                shared_ptr<engine::Event> death = combat.build_event(event_category_combat,
                         event_tag_death);
                 if (death == nullptr)
                         return false;
@@ -93,7 +93,7 @@ namespace
                 bool sent_death = combat.send(death);
 
                 //玩家受击事件
-                shared_ptr<engine::event> hurt = combat.build_event(event_category_combat,
+                shared_ptr<engine::Event> hurt = combat.build_event(event_category_combat,
                         event_tag_hurt);
                 if (hurt == nullptr)
                         return false;
@@ -286,12 +286,12 @@ namespace
                         uint32_t want_id = placed[i].first;
                         const vec2& pos = placed[i].second;
 
-                        vector<engine::tree_chunk_data<chunk_entities>*> chunks;
+                        vector<shared_ptr<engine::Tree_Chunk_Data<chunk_entities>>> chunks;
                         world.query_range(pos, 1.0f, chunks);
 
                         bool found = false;
 
-                        for (engine::tree_chunk_data<chunk_entities>* chunk : chunks)
+                        for (const shared_ptr<engine::Tree_Chunk_Data<chunk_entities>>& chunk : chunks)
                         {
                                 if (chunk == nullptr || chunk->ptr_data == nullptr)
                                         continue;
@@ -316,13 +316,13 @@ namespace
                 //----- 反查：1 像素查询只应返回同区块的邻居，不得带出远处实体 -----
                 const vec2& probe = placed.front().second;
 
-                vector<engine::tree_chunk_data<chunk_entities>*> near_chunks;
+                vector<shared_ptr<engine::Tree_Chunk_Data<chunk_entities>>> near_chunks;
                 world.query_range(probe, 1.0f, near_chunks);
 
                 //允许的最大偏差：区块边长 + 少量取整余量
                 float limit = static_cast<float>(setting::tree_block_size) + 4.0f;
 
-                for (engine::tree_chunk_data<chunk_entities>* chunk : near_chunks)
+                for (const shared_ptr<engine::Tree_Chunk_Data<chunk_entities>>& chunk : near_chunks)
                 {
                         if (chunk == nullptr || chunk->ptr_data == nullptr)
                                 continue;
@@ -350,12 +350,12 @@ namespace
                 //----- 帧戳失效：推进一帧后，未重新插入的区块数据应被判定为过期 -----
                 world.frame_begin();
 
-                vector<engine::tree_chunk_data<chunk_entities>*> stale_chunks;
+                vector<shared_ptr<engine::Tree_Chunk_Data<chunk_entities>>> stale_chunks;
                 world.query_range(probe, 1.0f, stale_chunks);
 
                 bool stale_seen = false;
 
-                for (engine::tree_chunk_data<chunk_entities>* chunk : stale_chunks)
+                for (const shared_ptr<engine::Tree_Chunk_Data<chunk_entities>>& chunk : stale_chunks)
                 {
                         if (chunk != nullptr && chunk->ptr_data != nullptr
                                 && chunk->ptr_data->stamp != world.frame_stamp())

@@ -5,8 +5,8 @@
 
 链路：
 帧开始（帧戳 +1）
-  → 逐实体稳定单点查询（stable=true，缺失区块即时分配）写入编号
-  → 碰撞期以非稳定范围查询（stable=false，只读既有区块）取候选
+  → 逐实体单点查询（read_only=false，缺失区块即时分配）写入编号
+  → 碰撞期范围查询（read_only=true，只读既有区块）取候选
 */
 
 using namespace Stardust_Barrage;
@@ -23,18 +23,20 @@ World::World(void)
 
         //按地图四角与中心预建树，使整片游玩区域一次落位，
         //避免逐帧插入时才触发建树造成首帧抖动
-        vector<coord_int> seeds{
-                coord_int{ static_cast<int>(-setting::map_half_width) + 64,
-                        static_cast<int>(-setting::map_half_height) + 64 },
-                coord_int{ static_cast<int>(setting::map_half_width) - 64,
-                        static_cast<int>(-setting::map_half_height) + 64 },
-                coord_int{ static_cast<int>(-setting::map_half_width) + 64,
-                        static_cast<int>(setting::map_half_height) - 64 },
-                coord_int{ static_cast<int>(setting::map_half_width) - 64,
-                        static_cast<int>(setting::map_half_height) - 64 },
-                coord_int{ 0, 0 }
+        //（引擎新版建树接口统一收 64 位坐标）
+        vector<coord_l> seeds{
+                coord_l{ static_cast<int64_t>(-setting::map_half_width) + 64,
+                        static_cast<int64_t>(-setting::map_half_height) + 64 },
+                coord_l{ static_cast<int64_t>(setting::map_half_width) - 64,
+                        static_cast<int64_t>(-setting::map_half_height) + 64 },
+                coord_l{ static_cast<int64_t>(-setting::map_half_width) + 64,
+                        static_cast<int64_t>(setting::map_half_height) - 64 },
+                coord_l{ static_cast<int64_t>(setting::map_half_width) - 64,
+                        static_cast<int64_t>(setting::map_half_height) - 64 },
+                coord_l{ 0, 0 }
         };
-        manager.qurdtree_build_smart(seeds);
+        //（引擎新版建树接口改名为 quadtree_build_smart，旧版拼作 qurdtree_build_smart）
+        manager.quadtree_build_smart(seeds);
 }
 
 //帧开始
@@ -59,18 +61,18 @@ void World::insert_projectile(uint32_t id, const vec2& pos)
 //插入实现
 void World::insert(const vec2& pos, uint32_t id, bool is_enemy)
 {
-        //单点区块句柄（引擎在查询中分配，本函数负责释放）
-        engine::tree_chunk_data<chunk_entities>* handle = nullptr;
+        //单点区块句柄（引擎在查询中分配，句柄为 shared_ptr，离开作用域即释放）
+        shared_ptr<engine::Tree_Chunk_Data<chunk_entities>> handle;
 
-        //稳定单点查询：区块缺失时引擎即时分配，保证写入目标必定存在
-        manager.seek(handle, vec_to_coord(pos), true);
+        //单点查询：read_only=false 表示区块缺失时引擎即时分配，保证写入目标必定存在
+        manager.seek(vec_to_coord_l(pos), handle, false);
 
         //查询失败（越界且不可扩大 / 分配失败）时直接放弃本条索引
         if (handle == nullptr)
                 return;
 
         //取区块载荷
-        chunk_entities* data = handle->ptr_data;
+        chunk_entities* data = handle->ptr_data.get();
         if (data != nullptr)
         {
                 //帧戳不符说明是本帧首次落入该区块，先清空上一帧残留
@@ -87,14 +89,11 @@ void World::insert(const vec2& pos, uint32_t id, bool is_enemy)
                 else
                         data->projectiles.push_back(id);
         }
-
-        //释放引擎分配的区块载体
-        delete handle;
 }
 
 //范围查询
 void World::query_range(const vec2& center, float radius,
-        vector<engine::tree_chunk_data<chunk_entities>*>& out)
+        vector<shared_ptr<engine::Tree_Chunk_Data<chunk_entities>>>& out)
 {
         //矩形四边（引擎约定：Rect2 形参顺序为 左、右、上、下，其中 up 为纵坐标上界）
         float left = center.x - radius;
@@ -102,21 +101,18 @@ void World::query_range(const vec2& center, float radius,
         float down = center.y - radius;
         float up = center.y + radius;
 
-        //对齐到整数网格，保证范围严格包含目标区域
-        coord_range range{ static_cast<int>(floor(left)), static_cast<int>(ceil(right)),
-                static_cast<int>(ceil(up)), static_cast<int>(floor(down)) };
+        //对齐到整数网格，保证范围严格包含目标区域（引擎新版范围查询统一收 64 位矩形）
+        coord_range_l range{ static_cast<int64_t>(floor(left)), static_cast<int64_t>(ceil(right)),
+                static_cast<int64_t>(ceil(up)), static_cast<int64_t>(floor(down)) };
 
-        //非稳定范围查询：只返回既有区块，不产生新分配
-        manager.seek(out, range, false);
+        //read_only=true：只返回既有区块，不建树、不产生新分配
+        manager.seek(range, out, true);
 }
 
 //释放区块集合
-void World::release_chunks(vector<engine::tree_chunk_data<chunk_entities>*>& chunks)
+void World::release_chunks(vector<shared_ptr<engine::Tree_Chunk_Data<chunk_entities>>>& chunks)
 {
-        //逐个释放引擎分配的区块载体（块内 ptr_data 指向树内叶子，不属于调用方）
-        for (engine::tree_chunk_data<chunk_entities>* chunk : chunks)
-                delete chunk;
-
+        //区块句柄为 shared_ptr，无需手工回收，清空容器即完成释放
         chunks.clear();
 }
 
@@ -127,8 +123,7 @@ uint32_t World::frame_stamp(void) const
 }
 
 //当前四叉树棵数
-uint64_t World::tree_num(void)
+uint64_t World::tree_num(void) const
 {
-        //引擎 records_get 非 const，故本接口亦非 const
         return static_cast<uint64_t>(manager.records_get().size());
 }

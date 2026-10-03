@@ -6,17 +6,27 @@
 /*
 配置装载实现
 
-接线顺序与 事件总线.h 所述一致（顺序错则回调静默失效）：
+接线顺序（顺序错则回调静默失效）：
 <1>先建本模块的 Event_Node —— 它内部依次注册 attach_handler / event_sender /
    event_receiver，最后 attach；至此本模块名已写入中转站的在册表，
-   引擎侧的定向投递才有落点
-<2>再建引擎 Config_Loader —— 它构造时自行生成密钥
-<3>把它的终端接口接到同一台中转站上（接入动作 + 发送通道单/多两套重载）
-<4>最后 act() 触发扫描
+   引擎侧的定向投递与"接收者存在性检查"才有落点
+<2>再建引擎 Config_Loader（构造时自行生成密钥），并**长期持有**：
+   中转站里保存着指向其终端的回调，函数返回即析构会让该指针悬空
+<3>把它终端的四个接口接到同一台中转站上：
+       接入动作（attach_handler）→ 中转站 attach
+       发送通道（单事件 / 多事件）→ 中转站 receive
+       交互通道（interactor）→ 中转站 process（新增：供接收者存在性检查）
+<4>loader.attach() 完成订阅：Belived_Root·Load / Belived_Root·Unload /
+   Route·load / Config·load
+<5>本模块发 Belived_Root·Load 事件（载荷 {route, config}）：
+   引擎随即扫描该可信根下的路由文件，并按脏标记定向投递 Config·Load
 
-为什么发送通道要注册两套：
-Config_Loader::act() 用的是 send({evt}, key) 多事件重载，
-但单事件重载同样可能被将来使用，两套一并接上可避免"换条路就哑掉"。
+为什么需要 send / interact 两套：
+引擎投递配置走"发送通道"，而投递前的"接收者是否存在"走"交互通道"，缺一则哑。
+
+为什么装载后不析构 loader：
+本作路由只有一份、只在启动时装载一次，卸载并非必需；长期持有可保证中转站内的
+回调指针始终有效，也为将来"设置界面请求重载配置"留出入口。
 
 编码说明：
 配置文件路径含中文，std::filesystem::path 与 std::string 互转时会走本地编码，
@@ -27,10 +37,14 @@ namespace Stardust_Barrage::config
 {
         namespace
         {
-                //本模块在中转站中的名字（必须与 assets/config/route/设置路由.json 的 module 字段一致）
+                //本模块在中转站中的名字（必须与 assets/config/route/设置路由.json 的 object 字段一致）
                 constexpr const char* settings_module = "Stardust_Barrage_Settings";
                 //配置文件相对可执行文件目录的路径（亦是路由文件里的 config_path）
                 constexpr const char* settings_relative = "assets/config/设置.json";
+                //配置可信根——索引目录（引擎递归扫描此处找路由文件）
+                constexpr const char* settings_route_dir = "assets/config/route";
+                //配置可信根——配置目录（路由文件里 config_path 必须落在它之下）
+                constexpr const char* settings_config_dir = "assets/config";
                 //延迟写回间隔（秒）：连续拖动滑条只产生一次落盘
                 constexpr float write_delay = 0.4f;
 
@@ -43,6 +57,8 @@ namespace Stardust_Barrage::config
 
                 //配置接收节点：中转站内保存着它的回调，故须存活到程序结束
                 unique_ptr<Event_Node> node_holder;
+                //引擎配置加载器：中转站内保存着指向其终端的回调，故同样须存活到程序结束
+                unique_ptr<engine::Config_Loader> loader_holder;
 
                 //配置文件的绝对路径
                 std::filesystem::path settings_path(void)
@@ -180,7 +196,7 @@ namespace Stardust_Barrage::config
                 }
 
                 //接收回调：只接受定向投递给本模块的 Config/Load 事件
-                void on_config_event(shared_ptr<engine::event> evt)
+                void on_config_event(shared_ptr<engine::Event> evt)
                 {
                         if (evt == nullptr || !evt->config.is_object())
                                 return;
@@ -236,45 +252,64 @@ namespace Stardust_Barrage::config
         {
                 received = false;
 
-                //<1>本模块先在册：使引擎事件成为定向投递，直送 on_config_event
+                //<1>本模块先在册：使引擎事件成为定向投递，直送 on_config_event，
+                //并使引擎的"接收者存在性检查"能查到本模块
                 node_holder = make_unique<Event_Node>(broker, settings_module,
-                        vector<engine::event>{
-                                engine::event("", "", event_category_config, event_tag_load) },
-                        function<void(shared_ptr<engine::event>)>(
-                                [](shared_ptr<engine::event> evt) { on_config_event(evt); }));
+                        vector<engine::Event>{
+                                engine::Event("", "", event_category_config, event_tag_load) },
+                        function<void(shared_ptr<engine::Event>)>(
+                                [](shared_ptr<engine::Event> evt) { on_config_event(evt); }));
 
-                //<2>引擎配置加载器
-                engine::Config_Loader loader;
+                //<2>引擎配置加载器（长期持有，见文件头说明）
+                loader_holder = make_unique<engine::Config_Loader>();
 
                 //<3>把加载器的终端接口接到本作中转站
-                //接入动作：attach 的真正落点
-                loader.event_terminal->attach_handler_register(
-                        function<void(const string&, const vector<engine::event>&,
-                                function<void(shared_ptr<engine::event>)>)>(
-                                [&broker](const string& name, const vector<engine::event>& events,
-                                        function<void(shared_ptr<engine::event>)> entry)
+                //接入动作：Event_Terminal::attach 的真正落点
+                loader_holder->event_terminal->attach_handler_register(
+                        function<void(const string&, const vector<engine::Event>&,
+                                function<void(shared_ptr<engine::Event>)>)>(
+                                [&broker](const string& name, const vector<engine::Event>& events,
+                                        function<void(shared_ptr<engine::Event>)> entry)
                                 {
-                                        broker.info_register(name, events, entry);
+                                        broker.attach(name, events, entry);
                                 }));
 
                 //发送通道（单事件）
-                loader.event_terminal->event_sender_register(
-                        function<void(shared_ptr<engine::event>)>(
-                                [&broker](shared_ptr<engine::event> evt)
+                loader_holder->event_terminal->event_sender_register(
+                        function<void(shared_ptr<engine::Event>)>(
+                                [&broker](shared_ptr<engine::Event> evt)
                                 {
                                         broker.receive(evt);
                                 }));
 
-                //发送通道（多事件）：act() 走的就是这一条
-                loader.event_terminal->event_sender_register(
-                        function<void(vector<shared_ptr<engine::event>>)>(
-                                [&broker](vector<shared_ptr<engine::event>> events)
+                //发送通道（多事件）：引擎投递配置走的就是这一条
+                loader_holder->event_terminal->event_sender_register(
+                        function<void(vector<shared_ptr<engine::Event>>)>(
+                                [&broker](vector<shared_ptr<engine::Event>> events)
                                 {
                                         broker.receive(events);
                                 }));
 
-                //<4>执行扫描与派发
-                loader.act();
+                //交互通道：接收者存在性检查走这一条（缺则不投递）
+                loader_holder->event_terminal->event_interactor_register(
+                        function<shared_ptr<engine::Event>(shared_ptr<engine::Event>)>(
+                                [&broker](shared_ptr<engine::Event> evt)
+                                {
+                                        return broker.process(evt);
+                                }));
+
+                //<4>完成订阅登记（内部注册事件接收入口并 attach）
+                loader_holder->attach();
+
+                //<5>投递可信根：登记 assets/config 下的索引目录与配置目录，
+                //引擎随即递归扫描索引目录、解析路由文件并投递配置
+                shared_ptr<engine::Event> root = node_holder->build_event("Belived_Root", "Load");
+                if (root != nullptr)
+                {
+                        root->config["route"] = string(settings_route_dir);
+                        root->config["config"] = string(settings_config_dir);
+                        node_holder->send(root);
+                }
 
                 //引擎链路未把配置送到本模块，退为直接读取
                 if (!received)

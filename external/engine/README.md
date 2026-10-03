@@ -17,43 +17,55 @@
 
 ## 内容与来源
 
-从引擎层复制而来，只取头文件（不含任何 `.cpp`，故不会被本作误编译）：
+**来源已变更**：不再是"从引擎层源码树递归复制头文件"，而是**整份复制引擎层构建产物里的
+「对外头快照」**：
 
-| 来源 | 内容 |
+| 项 | 值 |
 | --- | --- |
-| `引擎层/common/` | 引擎层预编译头 |
-| `引擎层/src/` | 引擎各模块头 |
-| `引擎层/external/` | bullet3 / glm / Json / glfw 的对外头 |
+| 来源目录 | `D:\代码存储\代码仓库\白银纪元\引擎层\out\build\x64-Debug\include` |
+| 生成者 | 引擎层 `cmake/导出头快照.cmake` ＋ 常驻目标 `EngineIncludeSnapshot` |
+| 镜像范围 | 引擎层 `common/`、`src/`、`external/Json`、`external/glfw`、`external/bullet3/src` |
+| 规模 | 235 个文件 / 约 2.5 MB（只含 `*.h` / `*.hpp` / `*.inl`，无 `.cpp`） |
 
-合计约 655 个文件、4.6 MB。
+这样做的三点好处：
 
-## 本地补丁
+1. **头与库同版次**：该快照由引擎层每轮构建时镜出，而本作链接的 `EngineCore.lib`
+   同样出自那个构建目录，二者必然同源；
+2. **不再含过期第三方库**：旧快照里那 420 个 `external/glm` 文件一并消失
+   （引擎层已在 `构建机制修复与日志重构及配置加载器收口` 版次移除 glm）；
+3. **不再需要本地补丁**：旧快照曾在 `src/core/event/Event_Broker/事件中转器.h` 里
+   补回 `info_register` 声明，用的是"新头配旧库"的临时手段。本版次起本作已改用引擎新接口
+   （`Event_Broker::attach`），**该补丁已整段删除**。
 
-本快照并非逐字复制，含以下本地补丁。**重新拉取快照后需要重新施加**：
+## 与静态库的绑定关系
 
-### 1. `src/core/event/Event_Broker/事件中转器.h`
+| 项 | 值 |
+| --- | --- |
+| 静态库 | `引擎层/out/build/x64-Debug/lib/EngineCore.lib` |
+| 配置 | x64-Debug（编译命令含 `-MDd`，`_ITERATOR_DEBUG_LEVEL=2`） |
+| 对标引擎版次 | `f160f6a`（见引擎项目导航「构建机制修复与日志重构及配置加载器收口」） |
 
-补回 `Event_Broker::info_register` 声明。
+因该库是 Debug 配置，本作 `CMakeLists.txt` 的 `CMAKE_MSVC_RUNTIME_LIBRARY` 必须取
+`MultiThreadedDebugDLL`（`/MDd`）与之配套，否则报 `LNK2038 RuntimeLibrary 不匹配`，
+且跨 STL 边界属未定义行为。
 
-原因：引擎层工作区已把 `info_register` 并入 `attach`，但本作链接的 `EngineCore.lib`
-（2026-09-26 构建）中仍是 `info_register` 的实现，且本作
-`source/communication/事件总线.cpp` 与 `source/communication/配置装载.cpp`
-两处都在调用它。
+## 重新拉取（引擎层又一次升级时）
 
-移除条件：引擎层重建静态库、且本作跟进新接口（改用 `attach`）之后。
+在**本仓库根目录**执行（PowerShell）：
 
-## 重新拉取
-
-引擎层稳定后，在**本仓库根目录**执行（cmd）：
-
-```
-robocopy "D:\代码存储\代码仓库\白银纪元\引擎层\common" "external\engine\common" *.h *.hpp /S /NFL /NDL /NJH /NJS
-robocopy "D:\代码存储\代码仓库\白银纪元\引擎层\src" "external\engine\src" *.h *.hpp /S /NFL /NDL /NJH /NJS
-robocopy "D:\代码存储\代码仓库\白银纪元\引擎层\external" "external\engine\external" *.h *.hpp *.inl /S /NFL /NDL /NJH /NJS
+```powershell
+Remove-Item -Recurse -Force "external\engine"
+New-Item -ItemType Directory -Force -Path "external\engine" | Out-Null
+Copy-Item -Recurse -Force "D:\代码存储\代码仓库\白银纪元\引擎层\out\build\x64-Debug\include\*" "external\engine\"
 ```
 
 拉取之后：
 
-1. 重新施加本文档「本地补丁」一节里的改动。
-2. 确认 `EngineCore.lib` 与快照头的接口版本一致。引擎层若改了对外接口，本作源码需同步跟进。
-3. 清理构建目录后重新配置（`rmdir /s /q build`），避免旧的对象文件与新头文件混用。
+1. 核对引擎层项目导航里本版次的「对外面」是否新增/删除了包含目录，
+   如有变化同步 `CMakeLists.txt` 的 `target_include_directories(EngineCore INTERFACE ...)`；
+2. 核对引擎层是否改了对外接口，如有变化本作源码需同步跟进（本版次已跟进的接口见
+   《任务报告合集》中「引擎接口全面适配」版次的执行报告）；
+3. 确认 `ENGINE_LIB` 指向的静态库与快照同一次构建；必要时用
+   `-DENGINE_LIB=...` 覆盖；
+4. 清空构建目录后重新配置（`Remove-Item -Recurse -Force build`），
+   避免旧对象文件与新头文件混用。

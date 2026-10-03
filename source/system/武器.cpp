@@ -12,7 +12,7 @@ using namespace Stardust_Barrage;
 
 //接入事件总线
 Weapon_System::Weapon_System(engine::Event_Broker& broker)
-        : node(broker, "Weapon_System", vector<engine::event>{}, nullptr)
+        : node(broker, "Weapon_System", vector<engine::Event>{}, nullptr)
 {
         //纯发送方：出膛时发布 Fire 事件，不订阅任何事件
 }
@@ -74,7 +74,7 @@ void Weapon_System::reset(void)
 //发布出膛事件
 void Weapon_System::publish_fire(const vec2& pos, const vec2& aim)
 {
-        shared_ptr<engine::event> evt = node.build_event(event_category_combat, event_tag_fire);
+        shared_ptr<engine::Event> evt = node.build_event(event_category_combat, event_tag_fire);
 
         //引擎 build 内部 new(nothrow)，分配失败返回空指针，必须判空
         if (evt == nullptr)

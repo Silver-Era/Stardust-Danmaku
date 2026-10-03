@@ -4,12 +4,12 @@
 //获取预定义事件类型
 #include "../Event/事件.h"
 //获取随机数生成器(用于权限密钥生成)
-#include "src/tools/Random/随机数生成器.h"
+#include "src/tools/Random_Generator/随机数生成器.h"
 
 namespace engine
 {
 	//终端接口列表
-	enum class interface_ID
+	enum class Interface_ID
 	{
 		NONE,
 		ATTACH_HANDLER,
@@ -29,65 +29,69 @@ namespace engine
 	{
 	private:
 		//订阅事件类型别名
-		using needed_events = const std::vector<event>&;
+		using Needed_Events = const std::vector<Event>&;
 		//事件入口类型别名 —— 单事件重载
-		using event_handler = std::function<void(std::shared_ptr<event> evt)>;
+		template <typename T = void>
+		using Event_Handler = std::function<T(std::shared_ptr<Event>)>;
 		//事件入口类型别名 —— 多事件重载
-		using events_handler = std::function<void(std::vector<std::shared_ptr<event>>)>;
+		template <typename T = void>
+		using Events_Handler = std::function<T(std::vector<std::shared_ptr<Event>>)>;
 		//接口入口类型别名
-		using attch_handler = std::function<void(const std::string& name,needed_events events,
-			event_handler receiver)>;
+		using Attach_Handler = std::function<void(const std::string& name,Needed_Events events,
+			Event_Handler<void> receiver)>;
 
 		//接口注册表
-		std::vector<interface_ID> map{};
+		std::vector<Interface_ID> map{};
 
 		//中转站接入入口
-		std::unique_ptr<attch_handler> attach_handler;
+		std::unique_ptr<Attach_Handler> attach_handler;
 		//中转站交互入口 —— 单事件重载
-		std::unique_ptr<event_handler> event_interactor;
+		std::unique_ptr<Event_Handler<std::shared_ptr<Event>>> event_interactor;
 		//中转站交互入口 —— 单事件重载
-		std::unique_ptr<events_handler> events_interactor;
+		std::unique_ptr<Events_Handler<std::vector<std::shared_ptr<Event>>>> events_interactor;
 
 		//事件发送入口 —— 单事件重载
-		std::unique_ptr<event_handler> event_sender;
+		std::unique_ptr<Event_Handler<void>> event_sender;
 		//事件发送入口 —— 多事件重载
-		std::unique_ptr<events_handler> events_sender;
+		std::unique_ptr<Events_Handler<void>> events_sender;
 
 		//事件接收入口 —— 单事件重载
-		std::unique_ptr<event_handler> event_receiver;
+		std::unique_ptr<Event_Handler<void>> event_receiver;
 		//事件接收入口 —— 多事件重载
-		std::unique_ptr<events_handler> events_receiver;
+		std::unique_ptr<Events_Handler<void>> events_receiver;
 
 		//函数包装器内存分配
-		template <typename... Args>
-		bool memory_malloc(std::unique_ptr<std::function<void(Args ...)>>& target);
+		template <typename Ret,typename... Args>
+		bool memory_malloc(std::unique_ptr<std::function<Ret(Args ...)>>& target) const;
 
 		//函数接口注册
-		template <typename... Args>
-		bool function_register(interface_ID ID,std::unique_ptr<std::function<void(Args ...)>>& target,
-			std::function<void(Args ...)> function);
+		template <typename Ret,typename... Args>
+		bool function_register(Interface_ID ID,std::unique_ptr<std::function<Ret(Args ...)>>& target,
+			std::function<Ret(Args ...)> function);
 	public:
 		//事件终端友元
 		friend class Event_Terminal;
 
 		//中转站接入入口注册
-		bool attach_handler_register(attch_handler callback);
+		Terminal_Interface& attach_handler_register(Attach_Handler callback);
 		//中转站交互入口注册
-		bool event_interactor_register(event_handler callback);
+		Terminal_Interface& event_interactor_register(Event_Handler<std::shared_ptr<Event>> callback);
 		//中转站交互入口注册
-		bool events_interactor_register(events_handler callback);
+		Terminal_Interface& events_interactor_register(Events_Handler<std::vector<std::shared_ptr<Event>>> callback);
 
 		//事件发送入口注册 —— 单事件重载
-		bool event_sender_register(event_handler callback);
+		Terminal_Interface& event_sender_register(Event_Handler<void> callback);
 		//事件发送入口注册 —— 多事件重载
-		bool event_sender_register(events_handler callback);
+		Terminal_Interface& event_sender_register(Events_Handler<void> callback);
 
 		//事件接收入口注册 —— 单事件重载
-		bool event_receiver_register(event_handler callback);
+		Terminal_Interface& event_receiver_register(Event_Handler<void> callback);
 		//事件接收入口注册 —— 多事件重载
-		bool event_receiver_register(events_handler callback);
+		Terminal_Interface& event_receiver_register(Events_Handler<void> callback);
 
 		//接口注入验证
-		bool interface_check(const interface_ID& ID);
+		bool interface_check(const Interface_ID& ID) const;
+		//已注册接口返回
+		std::vector<Interface_ID> interface_state_get(void) const;
 	};
 }

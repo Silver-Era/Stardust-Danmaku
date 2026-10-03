@@ -70,11 +70,11 @@ namespace
 //接入事件总线
 Effects::Effects(engine::Event_Broker& broker)
         : node(broker, "Effects",
-                { engine::event("", "", event_category_combat, event_tag_hit),
-                  engine::event("", "", event_category_combat, event_tag_death),
-                  engine::event("", "", event_category_combat, event_tag_hurt),
-                  engine::event("", "", event_category_combat, event_tag_fire) },
-                [this](shared_ptr<engine::event> evt) { on_event(evt); })
+                { engine::Event("", "", event_category_combat, event_tag_hit),
+                  engine::Event("", "", event_category_combat, event_tag_death),
+                  engine::Event("", "", event_category_combat, event_tag_hurt),
+                  engine::Event("", "", event_category_combat, event_tag_fire) },
+                [this](shared_ptr<engine::Event> evt) { on_event(evt); })
 {
         //预留容量：避免战斗高峰期粒子生成触发反复扩容
         particle_list.reserve(particle_cap);
@@ -336,7 +336,7 @@ vec2 Effects::shake_offset(void) const
 }
 
 //事件处理
-void Effects::on_event(shared_ptr<engine::event> evt)
+void Effects::on_event(shared_ptr<engine::Event> evt)
 {
         //空事件与空载荷一律忽略
         if (evt == nullptr || !evt->config.is_object())

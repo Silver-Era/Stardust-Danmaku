@@ -148,8 +148,8 @@ namespace Stardust_Barrage
                 engine::Object_Pool<enemy> enemy_pool;
                 //投射物池
                 engine::Object_Pool<projectile> projectile_pool;
-                //随机数生成器（引擎层 PCG32，供精英弹幕起始角扰动使用）
-                engine::Random_Generator rng;
+                //随机数生成器（引擎层 PCG32，按整数类型取随机数；供精英弹幕起始角扰动使用）
+                engine::Random_Generator<int64_t> rng;
                 //玩家
                 player hero_data{};
                 //有效敌人计数

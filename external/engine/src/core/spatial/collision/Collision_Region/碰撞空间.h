@@ -20,7 +20,7 @@ namespace engine
 	};
 
 	//碰撞体相对碰撞空间的跨越状态
-	enum class cross_state
+	enum class Cross_State
 	{
 		//完全位于碰撞空间内
 		inside,
@@ -49,7 +49,7 @@ namespace engine
 		bool is_active = false;
 
 		//碰撞体编号分配器
-		Number_Allocator ID_allocator;
+		Number_Allocator<uint64_t> ID_allocator;
 		//空间边界(静态网格)
 		Collider region_boundary;
 		//碰撞检测后端
@@ -62,7 +62,7 @@ namespace engine
 		*/
 		std::function<bool(uint64_t, Vector3&)> displacement_reader;
 		//跨越状态记录（键为碰撞体编号，记录上一次判定所得的跨越状态）
-		std::unordered_map<uint64_t, cross_state> cross_states;
+		std::unordered_map<uint64_t, Cross_State> cross_states;
 		//本帧跨越通知（检测时收集，供碰撞代理器发布后取走）
 		std::vector<Cross_Notice> cross_notices;
 	public:
@@ -117,7 +117,7 @@ namespace engine
 		//碰撞体查询
 		bool collider_find(uint64_t collider_id) const;
 		//碰撞体全量获取
-		std::vector<uint64_t> colliders(void);
+		std::vector<uint64_t> colliders(void) const;
 		//碰撞体接管(按指定编号登记，供空间间转移使用)
 		bool collider_adopt(uint64_t collider_ID);
 		//碰撞体几何配置读取(编号不存在时返回空配置)
@@ -128,6 +128,8 @@ namespace engine
 		bool collider_displacement_void(uint64_t collider_ID);
 		//碰撞体位移改写(碰撞响应判定为继续运动且位移变化)
 		bool collider_displacement_replace(uint64_t collider_ID, const Vector3& displacement);
+		//碰撞体位移频率设置(作用频率与生效计时随碰撞体保存于本空间，登记时重新起算生效计时)
+		bool collider_frequency_set(uint64_t collider_ID, uint64_t frequency);
 
 		//执行碰撞检测
 		std::optional<std::vector<Collision_Result>> detect(void);
@@ -140,17 +142,17 @@ namespace engine
 		Collider* collider_seek(uint64_t collider_ID);
 
 		//浮点字段读取
-		bool scalar_read(const nlohmann::json& config, const std::string& field, double& receiver);
+		bool scalar_read(const nlohmann::json& config, const std::string& field, double& receiver) const;
 		//三元数组字段读取
-		bool vector_read(const nlohmann::json& config, const std::string& field, Vector3& receiver);
+		bool vector_read(const nlohmann::json& config, const std::string& field, Vector3& receiver) const;
 		//四元数组字段读取
 		bool quaternion_read(const nlohmann::json& config, const std::string& field,
-			Quaternion& receiver);
+			Quaternion& receiver) const;
 
 		//网格形状构建
 		bool mesh_shape_build(const std::string& mesh_path,
 			std::unique_ptr<Collision_Shape>& shape_receiver,
-			std::unique_ptr<Triangle_Mesh>& mesh_receiver);
+			std::unique_ptr<Triangle_Mesh>& mesh_receiver) const;
 		//几何形状构建
 		bool shape_build(const nlohmann::json& geometry_config,
 			std::unique_ptr<Collision_Shape>& shape_receiver,

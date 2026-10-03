@@ -11,7 +11,7 @@ using namespace Stardust_Barrage;
 
 //接入事件总线
 Wave_System::Wave_System(engine::Event_Broker& broker)
-        : node(broker, "Wave_System", vector<engine::event>{}, nullptr)
+        : node(broker, "Wave_System", vector<engine::Event>{}, nullptr)
 {
         //纯发送方：只发布 Wave 事件，不订阅任何事件
 }
@@ -30,7 +30,7 @@ void Wave_System::update(float dt, Entity_Store& store)
         {
                 wave_num = now_wave;
 
-                shared_ptr<engine::event> evt = node.build_event(event_category_combat,
+                shared_ptr<engine::Event> evt = node.build_event(event_category_combat,
                         event_tag_wave);
                 if (evt != nullptr)
                 {

@@ -132,8 +132,8 @@ namespace Stardust_Barrage
                 float phase_sub = 0.0f;
                 float phase_width = 0.0f;
 
-                //随机数生成器
-                engine::Random_Generator rng;
+                //随机数生成器（引擎层 PCG32，按整数类型取随机数）
+                engine::Random_Generator<int64_t> rng;
         };
 }
 

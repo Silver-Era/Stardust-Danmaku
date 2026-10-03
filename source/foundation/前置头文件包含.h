@@ -108,10 +108,10 @@
 //坐标类型：Point2 / Rect2 / point_to_int / point_to_l
 #include "src/core/spatial/common/core/坐标类型.h"
 
-//事件系统：event / Event_Terminal / Event_Broker
+//事件系统：Event / Event_Terminal / Event_Broker
 #include "src/core/event/事件系统运行包.h"
 
-//事件中转器：运行包只含 event 与 Event_Terminal，中转器需显式引入
+//事件中转器：运行包只含 Event 与 Event_Terminal，中转器需显式引入
 #include "src/core/event/Event_Broker/事件中转器.h"
 
 //对象系统：Object / Object_Pool
@@ -124,15 +124,15 @@
 #include "src/core/spatial/partition/Quadtree_Manager/四叉树管理器.h"
 
 //辅助算法：binary_search / range_binary_search
-#include "src/tools/Auxi_Algorithm/二分查找.h"
+#include "src/tools/Detail/二分查找.h"
 
-//工具集：随机数生成器（PCG32）
-#include "src/tools/Random/随机数生成器.h"
+//工具集：随机数生成器（PCG32，按整数类型取随机数）
+#include "src/tools/Random_Generator/随机数生成器.h"
 
 //引擎环境：Engine_Env（取可执行文件目录，配置基目录即由此而来）
 #include "src/tools/Engine_Env/引擎环境.h"
 
-//配置加载器：Config_Loader（扫描 assets/config/route/ 并派发配置事件）
+//配置加载器：Config_Loader（订阅可信根 / 路由 / 配置事件并按脏标记投递配置）
 #include "src/core/config/Config_Loader/配置加载器.h"
 
 //============================================================================

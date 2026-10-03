@@ -52,8 +52,8 @@ namespace Stardust_Barrage
 
                 //事件节点
                 Event_Node node;
-                //随机数生成器（引擎层 PCG32）
-                engine::Random_Generator rng;
+                //随机数生成器（引擎层 PCG32，按整数类型取随机数）
+                engine::Random_Generator<int64_t> rng;
                 //本局已进行时间（秒）
                 float elapsed = 0.0f;
                 //距下一次投放的剩余时间（秒）

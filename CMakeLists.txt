@@ -7,8 +7,9 @@
 #
 # 依赖：
 #   <1>raylib：以源码子目录方式构建（原工程引用自制 raylib.lib，
-#      运行库/工具集一变即报 LNK2038 / LNK2019，改由 CMake 从源码一并编译）
-#   <2>白银纪元引擎层：库取预编译静态库 EngineCore.lib（Release x64），
+#      运行库/工具集一变即报 LNK2038 / LNK2019，改由 CMake 从源码一并编译）；
+#      源码取本仓库内副本 external/raylib-master
+#   <2>白银纪元引擎层：库取预编译静态库 EngineCore.lib（x64-Debug），
 #      头取本仓库内的冻结快照 external/engine（见 external/engine/README.md）
 # =============================================================================
 
@@ -28,29 +29,35 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
 if(MSVC)
-        # 与引擎层 EngineCore.lib 保持同一运行库，否则出现 _ITERATOR_DEBUG_LEVEL 等链接冲突
-        set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreadedDLL")
+        # 与引擎层 EngineCore.lib 保持同一运行库，否则出现 LNK2038 / _ITERATOR_DEBUG_LEVEL 冲突。
+        # 注意：本作链接的最新引擎静态库为 **Debug 版**（编译命令含 -MDd、_ITERATOR_DEBUG_LEVEL=2），
+        # 故这里必须取 MultiThreadedDebugDLL（/MDd）而非 MultiThreadedDLL（/MD）；
+        # 配置（Release）与运行库（调试版 CRT）是两件事，本作仍以 Release 配置构建，
+        # 游戏自身代码保持 /O2 优化，仅要求本机具备 VS 的调试版 CRT。
+        set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreadedDebugDLL")
 endif()
 
 # -----------------------------------------------------------------------------
 # 二、外部依赖位置（可在配置阶段用 -D 覆盖，便于换机重建）
 # -----------------------------------------------------------------------------
 
-set(RAYLIB_ROOT "D:/rely/raylib-master/raylib-master" CACHE PATH "raylib 源码根目录")
-set(RAYGUI_ROOT "D:/rely/raygui-master" CACHE PATH "raygui 根目录（单头文件 GUI 库）")
+set(RAYLIB_ROOT "${CMAKE_SOURCE_DIR}/external/raylib-master" CACHE PATH "raylib 源码根目录")
+set(RAYGUI_ROOT "${CMAKE_SOURCE_DIR}/external/raygui-master" CACHE PATH "raygui 根目录（单头文件 GUI 库）")
 
 # 引擎头快照（本地冻结）：引擎层仍在演进，其源码目录里的头文件随时可能变，
 # 本作只从这份仓库内副本读引擎头，于是引擎层的任何改动都不会再波及本作编译。
-# 快照内容 = 引擎层的 common/ + src/ + external/ 下的头文件（约 655 个），
-# 另含一处本地补丁（见 external/engine/README.md 的"本地补丁"一节）。
-# 需要跟随引擎层时重新拉取快照即可，拉取命令同样写在那份 README 里。
+# 快照内容 = 引擎层构建产物里的「对外头快照」（<引擎层构建目录>/include，
+# 由引擎层 cmake/导出头快照.cmake 镜像 common/ + src/ + external/{Json,glfw,bullet3/src}，
+# 共 235 个文件），因此快照头与静态库天然同版次（引擎已移除 external/glm）。
+# 需要跟随引擎层时整份重新复制即可，做法写在那份 README 里。
 set(ENGINE_INCLUDE_ROOT "${CMAKE_SOURCE_DIR}/external/engine"
         CACHE PATH "引擎头快照目录（本地冻结，随本仓库提交）")
 
 # 引擎层静态库：仍直接引用引擎层的构建产物
-# 快照头的接口版本必须与它配套；引擎层重建静态库后若接口有变，需同步重新拉取快照
-set(ENGINE_LIB "D:/代码存储/代码仓库/白银纪元/引擎层/out/build/vs2026/lib/Release/EngineCore.lib"
-        CACHE FILEPATH "引擎层静态库（Release x64）")
+# 该库为 x64-Debug 配置（调试版运行库），故上方 CMAKE_MSVC_RUNTIME_LIBRARY 取 /MDd 与其配套；
+# 引擎层重建静态库后若接口有变，需同步重新复制快照
+set(ENGINE_LIB "D:/代码存储/代码仓库/白银纪元/引擎层/out/build/x64-Debug/lib/EngineCore.lib"
+        CACHE FILEPATH "引擎层静态库（x64-Debug）")
 
 if(NOT EXISTS "${RAYLIB_ROOT}/CMakeLists.txt")
         message(FATAL_ERROR "未找到 raylib 源码：${RAYLIB_ROOT}")
@@ -89,11 +96,12 @@ add_subdirectory("${RAYLIB_ROOT}" "${CMAKE_BINARY_DIR}/raylib" EXCLUDE_FROM_ALL)
 
 add_library(EngineCore STATIC IMPORTED GLOBAL)
 set_target_properties(EngineCore PROPERTIES IMPORTED_LOCATION "${ENGINE_LIB}")
+# 四个包含目录与引擎层 cmake/对外接口.cmake 声明的对外面一致；
+# 引擎层已移除 external/glm，故此处不再列出 glm
 target_include_directories(EngineCore INTERFACE
         "${ENGINE_INCLUDE_ROOT}"
         "${ENGINE_INCLUDE_ROOT}/external/Json"
         "${ENGINE_INCLUDE_ROOT}/external/glfw"
-        "${ENGINE_INCLUDE_ROOT}/external/glm"
         "${ENGINE_INCLUDE_ROOT}/external/bullet3/src"
 )
 

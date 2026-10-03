@@ -18,12 +18,18 @@ namespace Stardust_Barrage
 {
         //========================================================================
         // 一、坐标别名（复用引擎层模板）
+        //    引擎四叉树的查询接口统一收 64 位坐标（Point2l / Rect2l），
+        //    32 位别名保留给自检等仍按 int 处理的场合
         //========================================================================
 
-        //引擎整数坐标
+        //引擎 32 位整数坐标
         using coord_int = engine::Point2i;
-        //引擎整数矩形（四叉树查询范围）
+        //引擎 32 位整数矩形
         using coord_range = engine::Rect2i;
+        //引擎 64 位整数坐标（四叉树查询用）
+        using coord_l = engine::Point2l;
+        //引擎 64 位整数矩形（四叉树范围查询用）
+        using coord_range_l = engine::Rect2l;
 
         //========================================================================
         // 二、业务浮点向量
@@ -81,10 +87,17 @@ namespace Stardust_Barrage
                 return { v.x / len, v.y / len };
         }
 
-        //转为引擎整数坐标（四舍五入，供四叉树查询使用）
+        //转为引擎 32 位整数坐标（四舍五入）
         inline coord_int vec_to_coord(const vec2& v)
         {
                 return engine::point_to_int(engine::Point2d{ static_cast<double>(v.x),
+                        static_cast<double>(v.y) });
+        }
+
+        //转为引擎 64 位整数坐标（四舍五入，供四叉树查询使用）
+        inline coord_l vec_to_coord_l(const vec2& v)
+        {
+                return engine::point_to_l(engine::Point2d{ static_cast<double>(v.x),
                         static_cast<double>(v.y) });
         }
 
@@ -141,7 +154,7 @@ namespace Stardust_Barrage
 
         //========================================================================
         // 五、事件协议常量
-        //    事件以 category + tag 定位，载荷置于 event::config（json）
+        //    事件以 category + tag 定位，载荷置于 Event::config（json）
         //========================================================================
 
         //事件大类

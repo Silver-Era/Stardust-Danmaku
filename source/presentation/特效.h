@@ -66,7 +66,7 @@ namespace Stardust_Barrage
 
         private:
                 //事件处理
-                void on_event(shared_ptr<engine::event> evt);
+                void on_event(shared_ptr<engine::Event> evt);
 
                 //生成一簇粒子
                 void burst(const vec2& pos, int count, Color color, float speed_min,
@@ -155,7 +155,7 @@ namespace Stardust_Barrage
                 float flash_time = 0.0f;
 
                 //随机数生成器（粒子散射与星空布点）
-                engine::Random_Generator rng;
+                engine::Random_Generator<int64_t> rng;
 
                 //事件节点（必须最后声明：其构造会捕获 this 并注册回调）
                 Event_Node node;

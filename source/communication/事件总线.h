@@ -9,7 +9,7 @@
 接入引擎层 Event_Terminal + Event_Broker，并以三类订阅者消费事件
 
 引擎事件系统接入顺序（读文档得出的硬事实，顺序错则回调不生效）：
-<1>attach_handler 必须最先注册，它是 attach 的真正落点（内部转发 Event_Broker::info_register）
+<1>attach_handler 必须最先注册，它是 attach 的真正落点（内部转发 Event_Broker::attach）
 <2>event_receiver 必须在 attach 之前注册，否则中转站保存的是"入队"包装，
    之后注册的实时回调不会自动更新
 <3>acl_key_gen 必须在任何需要密钥的操作之前调用，否则终端全程锁定并告警
@@ -33,17 +33,17 @@ namespace Stardust_Barrage
         public:
                 //接入：注册接入动作、发送通道、接收入口，取密钥并完成订阅
                 Event_Node(engine::Event_Broker& broker, const string& module_name,
-                        const vector<engine::event>& needed_events,
-                        const function<void(shared_ptr<engine::event>)>& handler);
+                        const vector<engine::Event>& needed_events,
+                        const function<void(shared_ptr<engine::Event>)>& handler);
 
                 //禁止拷贝（终端不可拷贝，含 unique_ptr 成员）
                 Event_Node(const Event_Node&) = delete;
                 Event_Node& operator=(const Event_Node&) = delete;
 
                 //构造事件（发送者即本节点模块名）
-                shared_ptr<engine::event> build_event(const string& category, const string& tag);
+                shared_ptr<engine::Event> build_event(const string& category, const string& tag);
                 //发送事件
-                bool send(shared_ptr<engine::event> evt);
+                bool send(shared_ptr<engine::Event> evt);
 
                 //模块名
                 const string& name(void) const;
@@ -79,7 +79,7 @@ namespace Stardust_Barrage
 
         private:
                 //事件处理
-                void on_event(shared_ptr<engine::event> evt);
+                void on_event(shared_ptr<engine::Event> evt);
 
                 //总得分
                 int score_num = 0;
@@ -116,7 +116,7 @@ namespace Stardust_Barrage
 
         private:
                 //事件处理
-                void on_event(shared_ptr<engine::event> evt);
+                void on_event(shared_ptr<engine::Event> evt);
 
                 //累计命中次数
                 int hits = 0;
@@ -162,7 +162,7 @@ namespace Stardust_Barrage
 
         private:
                 //事件处理
-                void on_event(shared_ptr<engine::event> evt);
+                void on_event(shared_ptr<engine::Event> evt);
                 //追加提示
                 void push(const string& text);
 

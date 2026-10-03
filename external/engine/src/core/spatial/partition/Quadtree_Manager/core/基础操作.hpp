@@ -6,7 +6,7 @@ namespace engine
 {
     //直属四叉树查找
     template<typename T>
-    tree_record<T>* Quadtree_Manager<T>::quadtree_inclusion_seek(const Point2l& target)
+    Tree_Record<T>* Quadtree_Manager<T>::quadtree_inclusion_seek(const Point2l& target)
     {
         //临时树边界存储
         Rect2l tree_range{};
@@ -97,19 +97,20 @@ namespace engine
 
     //四叉树序列索引查找
     template<typename T>
-    int64_t Quadtree_Manager<T>::quadtree_index_seek(const Point2d& root)
+    std::optional<uint64_t> Quadtree_Manager<T>::quadtree_index_seek(const Point2d& root) const
     {
         //简化表示路径
         auto& tree_group = X_sequence;
         //获取根节点X轴坐标与目标坐标相同的索引范围
-        std::pair<int, int> range = range_binary_search(tree_group.begin(), tree_group.end(),
-            root.X, std::ranges::greater(), [](auto* p) { return p->root.X; });
+        std::optional<std::pair<uint64_t, uint64_t>> range = detail::range_binary_search
+        (tree_group.begin(), tree_group.end(),root.X, 
+            std::ranges::greater(), [](auto* p) { return p->root.X; });
         //若返回区间无效
-        if (range.first < 0 && range.second < 0)
-            return -1;
+        if (!range.has_value())
+            return std::nullopt;
 
         //检测是否存在符合要求的四叉树
-        for (int begin = range.first, end = range.second; begin <= end; begin++)
+        for (uint64_t begin = range.value().first, end = range.value().second; begin <= end; begin++)
         {
             //若根节点坐标相同则返回当前索引
             if (root == tree_group[begin]->root)
@@ -118,7 +119,7 @@ namespace engine
         }
 
         //若查找失败则返回无效索引
-        return -1;
+        return std::nullopt;
     }
 
     //四叉树创建
@@ -129,7 +130,7 @@ namespace engine
         auto& tree_group = X_sequence;
 
         //分配新四叉树节点内存
-        tree_record<T>* new_tree = new(std::nothrow) tree_record<T>;
+        Tree_Record<T>* new_tree = new(std::nothrow) Tree_Record<T>;
         //若内存分配失败则直接返回
         if (new_tree == nullptr)
         {
@@ -147,6 +148,11 @@ namespace engine
 
         //记录新四叉树大小
         new_tree->size = tree_size;
+        //维护当前最大四叉树边长
+        //智能建树与合并建树均经此入口
+        //该值供相邻树矩形筛选半径与合并分级计算使用
+        if (tree_size > largest_tree_size)
+            largest_tree_size = tree_size;
         //记录新四叉树根节点坐标
         new_tree->root = root;
         //设置新四叉树大小上限
@@ -164,12 +170,12 @@ namespace engine
 
         //按根节点X坐标降序排序
         std::ranges::sort(tree_group.begin(), tree_group.end(),
-            std::ranges::greater(), [](const tree_record<T>* node) { return node->root.X; });
+            std::ranges::greater(), [](const Tree_Record<T>* node) { return node->root.X; });
     }
 
     //四叉树卸载
     template<typename T>
-    void Quadtree_Manager<T>::quadtree_unload(std::vector<int64_t>& index_set)
+    void Quadtree_Manager<T>::quadtree_unload(std::vector<uint64_t>& index_set)
     {
         //简化表示路径
         auto& tree_group = X_sequence;
@@ -180,10 +186,11 @@ namespace engine
         std::ranges::sort(index_set.begin(), index_set.end(), std::ranges::greater());
         
         //卸载四叉树
-        for (int unload_time = 0; unload_time < index_set.size(); unload_time++)
+        for (uint64_t unload_time = 0; unload_time < index_set.size(); unload_time++)
         {
-            //若索引无效读取下一索引
-            if (index_set[unload_time] < 0)
+            //若索引越界则读取下一索引
+            //索引已为无符号类型，越界即为无效索引
+            if (index_set[unload_time] >= tree_group.size())
                 continue;
             //获取四叉树记录
             auto& record = tree_group[index_set[unload_time]];
@@ -212,8 +219,14 @@ namespace engine
             //删除节点本身
             delete record;
             //从四叉树序列中移除
-            tree_group.erase(tree_group.begin() + index_set[unload_time]);
+            tree_group.erase(tree_group.begin() + static_cast<std::ptrdiff_t>(index_set[unload_time]));
         }
+
+        //按剩余四叉树重算最大边长
+        largest_tree_size = 0;
+        for (int rescan_time = 0; rescan_time < tree_group.size(); rescan_time++)
+            if (tree_group[rescan_time]->size > largest_tree_size)
+                largest_tree_size = tree_group[rescan_time]->size;
     }
 
     //卸载——根节点重载
@@ -229,13 +242,13 @@ namespace engine
         for (int unload_time = 0; unload_time < root_set.size(); unload_time++)
         {
             //获取四叉树记录读取索引
-            int64_t index = quadtree_index_seek(root_set[unload_time]);
+            auto index = quadtree_index_seek(root_set[unload_time]);
             //若索引无效则读取下一索引
-            if (index < 0)
+            if (!index.has_value())
                 continue;
 
             //获取四叉树记录
-            auto& record = tree_group[index];
+            auto& record = tree_group[index.value()];
 
             //若存在高速缓存
             //则检查卸载对象是否位于高速缓存
@@ -265,8 +278,14 @@ namespace engine
             //删除节点本身
             delete record;
             //从序列中移除记录
-            tree_group.erase(tree_group.begin() + index);
+            tree_group.erase(tree_group.begin() + static_cast<std::ptrdiff_t>(index.value()));
         }
+
+        //按剩余四叉树重算最大边长
+        largest_tree_size = 0;
+        for (int rescan_time = 0; rescan_time < tree_group.size(); rescan_time++)
+            if (tree_group[rescan_time]->size > largest_tree_size)
+                largest_tree_size = tree_group[rescan_time]->size;
     }
 
 }

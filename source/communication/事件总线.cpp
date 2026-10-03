@@ -4,10 +4,10 @@
 
 /*
 事件总线实现
-按引擎文档《模块架构/事件系统.md》给出的接线顺序完成本地接线
+按引擎《模块架构/事件系统.md》给出的接线顺序完成本地接线
 
 接线顺序硬约束（顺序错则回调静默失效）：
-<1>attach_handler_register 最先——attach 真正调用的就是它
+<1>attach_handler_register 最先——Event_Terminal::attach 真正调用的就是它
 <2>event_sender_register 次之——模块 send 依赖此通道
 <3>event_receiver_register 再次——须先于 attach，否则中转站保存的是终端的入队包装
 <4>acl_key_gen 之后——attach/send 均需密钥，未生成则全程锁定并告警
@@ -26,26 +26,26 @@ namespace Stardust_Barrage
 
         //接入：注册接入动作、发送通道、接收入口，取密钥并完成订阅
         Event_Node::Event_Node(engine::Event_Broker& broker, const string& module_name,
-                const vector<engine::event>& needed_events,
-                const function<void(shared_ptr<engine::event>)>& handler)
+                const vector<engine::Event>& needed_events,
+                const function<void(shared_ptr<engine::Event>)>& handler)
                 : module_name(module_name)
         {
                 //<1>接入动作最先注册：把中转站的订阅登记接口包装成终端的接入回调
                 //显式包装为标准 function 类型，避免与其余注册方法的重载产生二义
                 terminal->attach_handler_register(
-                        function<void(const string&, const vector<engine::event>&,
-                                function<void(shared_ptr<engine::event>)>)>(
-                                [&broker](const string& name, const vector<engine::event>& events,
-                                        function<void(shared_ptr<engine::event>)> receiver)
+                        function<void(const string&, const vector<engine::Event>&,
+                                function<void(shared_ptr<engine::Event>)>)>(
+                                [&broker](const string& name, const vector<engine::Event>& events,
+                                        function<void(shared_ptr<engine::Event>)> receiver)
                                 {
                                         //登记订阅者编号、接收入口与订阅关系
-                                        broker.info_register(name, events, receiver);
+                                        broker.attach(name, events, receiver);
                                 }));
 
                 //<2>发送通道：模块发事件时由终端交回中转站分发
                 terminal->event_sender_register(
-                        function<void(shared_ptr<engine::event>)>(
-                                [&broker](shared_ptr<engine::event> evt)
+                        function<void(shared_ptr<engine::Event>)>(
+                                [&broker](shared_ptr<engine::Event> evt)
                                 {
                                         //把事件交给中转站，由其按订阅关系分发
                                         broker.receive(evt);
@@ -56,7 +56,7 @@ namespace Stardust_Barrage
                 if (handler != nullptr)
                 {
                         terminal->event_receiver_register(
-                                function<void(shared_ptr<engine::event>)>(handler));
+                                function<void(shared_ptr<engine::Event>)>(handler));
                 }
 
                 //<4>生成密钥：必须在 attach / send 之前，否则终端处于锁定态
@@ -67,14 +67,14 @@ namespace Stardust_Barrage
         }
 
         //构造事件（发送者即本节点模块名）
-        shared_ptr<engine::event> Event_Node::build_event(const string& category, const string& tag)
+        shared_ptr<engine::Event> Event_Node::build_event(const string& category, const string& tag)
         {
                 //目标留空表示广播；发起者填本模块名，使中转站能排除发起者自身
                 return terminal.build(module_name, string(), category, tag);
         }
 
         //发送事件
-        bool Event_Node::send(shared_ptr<engine::event> evt)
+        bool Event_Node::send(shared_ptr<engine::Event> evt)
         {
                 //经终端发送通道交给中转站
                 return terminal.send(evt, acl_key);
@@ -93,8 +93,8 @@ namespace Stardust_Barrage
         //接入事件总线
         Score_Board::Score_Board(engine::Event_Broker& broker)
                 : node(broker, "Score_Board",
-                        { engine::event("", "", event_category_combat, event_tag_death) },
-                        [this](shared_ptr<engine::event> evt) { on_event(evt); })
+                        { engine::Event("", "", event_category_combat, event_tag_death) },
+                        [this](shared_ptr<engine::Event> evt) { on_event(evt); })
         {
                 //订阅清单只有死亡事件：得分与击杀数均由死亡载荷给出
         }
@@ -126,7 +126,7 @@ namespace Stardust_Barrage
         }
 
         //事件处理
-        void Score_Board::on_event(shared_ptr<engine::event> evt)
+        void Score_Board::on_event(shared_ptr<engine::Event> evt)
         {
                 //空事件与空载荷一律忽略
                 if (evt == nullptr || !evt->config.is_object())
@@ -152,10 +152,10 @@ namespace Stardust_Barrage
         //接入事件总线
         Combat_Stats::Combat_Stats(engine::Event_Broker& broker)
                 : node(broker, "Combat_Stats",
-                        { engine::event("", "", event_category_combat, event_tag_hit),
-                          engine::event("", "", event_category_combat, event_tag_death),
-                          engine::event("", "", event_category_combat, event_tag_wave) },
-                        [this](shared_ptr<engine::event> evt) { on_event(evt); })
+                        { engine::Event("", "", event_category_combat, event_tag_hit),
+                          engine::Event("", "", event_category_combat, event_tag_death),
+                          engine::Event("", "", event_category_combat, event_tag_wave) },
+                        [this](shared_ptr<engine::Event> evt) { on_event(evt); })
         {
                 //订阅命中、死亡、波次三类事件
         }
@@ -194,7 +194,7 @@ namespace Stardust_Barrage
         }
 
         //事件处理
-        void Combat_Stats::on_event(shared_ptr<engine::event> evt)
+        void Combat_Stats::on_event(shared_ptr<engine::Event> evt)
         {
                 //空事件与空载荷一律忽略
                 if (evt == nullptr || !evt->config.is_object())
@@ -221,10 +221,10 @@ namespace Stardust_Barrage
         //接入事件总线
         Hud_Notice::Hud_Notice(engine::Event_Broker& broker)
                 : node(broker, "Hud_Notice",
-                        { engine::event("", "", event_category_combat, event_tag_death),
-                          engine::event("", "", event_category_combat, event_tag_wave),
-                          engine::event("", "", event_category_combat, event_tag_hurt) },
-                        [this](shared_ptr<engine::event> evt) { on_event(evt); })
+                        { engine::Event("", "", event_category_combat, event_tag_death),
+                          engine::Event("", "", event_category_combat, event_tag_wave),
+                          engine::Event("", "", event_category_combat, event_tag_hurt) },
+                        [this](shared_ptr<engine::Event> evt) { on_event(evt); })
         {
                 //订阅死亡、波次、受击三类事件
         }
@@ -253,7 +253,7 @@ namespace Stardust_Barrage
         }
 
         //事件处理
-        void Hud_Notice::on_event(shared_ptr<engine::event> evt)
+        void Hud_Notice::on_event(shared_ptr<engine::Event> evt)
         {
                 //空事件与空载荷一律忽略
                 if (evt == nullptr || !evt->config.is_object())
