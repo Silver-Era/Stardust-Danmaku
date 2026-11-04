@@ -1,4 +1,4 @@
-#include "实体.h"
+﻿#include "实体.h"
 
 /*
 实体实现
@@ -21,7 +21,7 @@ void Entity_Store::reset(void)
 {
         //收集全部有效敌人编号（遍历中不得卸载，避免与索引回收互相干扰）
         vector<uint64_t> enemy_ids;
-        for (enemy& e : enemy_pool.data())
+        for (enemy& e : enemy_pool)
         {
                 if (e.valid())
                         enemy_ids.push_back(e.ID());
@@ -32,7 +32,7 @@ void Entity_Store::reset(void)
 
         //收集并卸载全部有效投射物
         vector<uint64_t> projectile_ids;
-        for (projectile& p : projectile_pool.data())
+        for (projectile& p : projectile_pool)
         {
                 if (p.valid())
                         projectile_ids.push_back(p.ID());
@@ -42,7 +42,7 @@ void Entity_Store::reset(void)
 
         //收集并卸载全部有效掉落物
         vector<uint64_t> drop_ids;
-        for (drop& d : drop_pool.data())
+        for (drop& d : drop_pool)
         {
                 if (d.valid())
                         drop_ids.push_back(d.ID());
@@ -299,21 +299,21 @@ drop* Entity_Store::drop_at(uint64_t id)
 }
 
 //敌人容器
-vector<enemy>& Entity_Store::enemies(void)
+std::span<enemy> Entity_Store::enemies(void)
 {
-        return enemy_pool.data();
+        return std::span<enemy>(enemy_pool.begin(), enemy_pool.end());
 }
 
 //投射物容器
-vector<projectile>& Entity_Store::projectiles(void)
+std::span<projectile> Entity_Store::projectiles(void)
 {
-        return projectile_pool.data();
+        return std::span<projectile>(projectile_pool.begin(), projectile_pool.end());
 }
 
 //掉落物容器
-vector<drop>& Entity_Store::drops(void)
+std::span<drop> Entity_Store::drops(void)
 {
-        return drop_pool.data();
+        return std::span<drop>(drop_pool.begin(), drop_pool.end());
 }
 
 //玩家
@@ -349,7 +349,7 @@ void Entity_Store::advance(float dt)
         }
 
         //---------- 敌人 ----------
-        for (enemy& e : enemy_pool.data())
+        for (enemy& e : enemy_pool)
         {
                 if (!e.valid())
                         continue;
@@ -451,7 +451,7 @@ void Entity_Store::advance(float dt)
         //---------- 投射物 ----------
         vector<uint64_t> dead_projectiles;
 
-        for (projectile& p : projectile_pool.data())
+        for (projectile& p : projectile_pool)
         {
                 if (!p.valid())
                         continue;
@@ -487,7 +487,7 @@ void Entity_Store::advance(float dt)
 
         vector<uint64_t> dead_drops;
 
-        for (drop& d : drop_pool.data())
+        for (drop& d : drop_pool)
         {
                 if (!d.valid())
                         continue;
@@ -527,7 +527,7 @@ bool Entity_Store::nearest_enemy(const vec2& from, float max_dist, vec2& out_dir
         //最优方向
         vec2 best_dir{ 0.0f, 0.0f };
 
-        for (enemy& e : enemy_pool.data())
+        for (enemy& e : enemy_pool)
         {
                 //无效对象跳过
                 if (!e.valid())

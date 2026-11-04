@@ -1,4 +1,4 @@
-#include "功能自检.h"
+﻿#include "功能自检.h"
 #include "公共类型.h"
 #include "常量表.h"
 #include "设置数据.h"
@@ -67,7 +67,7 @@ namespace
                 store.advance(0.016f);
 
                 //在敌人原处附近查询，应能取回至少一个区块
-                vector<shared_ptr<engine::Tree_Chunk_Data<chunk_entities>>> chunks;
+                vector<engine::Tree_Chunk_Data<chunk_entities>> chunks;
                 world.query_range({ 100.0f, 100.0f }, 40.0f, chunks);
                 bool hit = !chunks.empty();
                 World::release_chunks(chunks);
@@ -296,21 +296,21 @@ namespace
                         uint32_t want_id = placed[i].first;
                         const vec2& pos = placed[i].second;
 
-                        vector<shared_ptr<engine::Tree_Chunk_Data<chunk_entities>>> chunks;
+                        vector<engine::Tree_Chunk_Data<chunk_entities>> chunks;
                         world.query_range(pos, 1.0f, chunks);
 
                         bool found = false;
 
-                        for (const shared_ptr<engine::Tree_Chunk_Data<chunk_entities>>& chunk : chunks)
+                        for (const engine::Tree_Chunk_Data<chunk_entities>& chunk : chunks)
                         {
-                                if (chunk == nullptr || chunk->ptr_data == nullptr)
+                                if (chunk.data == nullptr)
                                         continue;
 
                                 //只认本帧区块
-                                if (chunk->ptr_data->stamp != world.frame_stamp())
+                                if (chunk.data->stamp != world.frame_stamp())
                                         continue;
 
-                                for (uint32_t got : chunk->ptr_data->enemies)
+                                for (uint32_t got : chunk.data->enemies)
                                 {
                                         if (got == want_id)
                                                 found = true;
@@ -326,21 +326,21 @@ namespace
                 //----- 反查：1 像素查询只应返回同区块的邻居，不得带出远处实体 -----
                 const vec2& probe = placed.front().second;
 
-                vector<shared_ptr<engine::Tree_Chunk_Data<chunk_entities>>> near_chunks;
+                vector<engine::Tree_Chunk_Data<chunk_entities>> near_chunks;
                 world.query_range(probe, 1.0f, near_chunks);
 
                 //允许的最大偏差：区块边长 + 少量取整余量
                 float limit = static_cast<float>(setting::tree_block_size) + 4.0f;
 
-                for (const shared_ptr<engine::Tree_Chunk_Data<chunk_entities>>& chunk : near_chunks)
+                for (const engine::Tree_Chunk_Data<chunk_entities>& chunk : near_chunks)
                 {
-                        if (chunk == nullptr || chunk->ptr_data == nullptr)
+                        if (chunk.data == nullptr)
                                 continue;
 
-                        if (chunk->ptr_data->stamp != world.frame_stamp())
+                        if (chunk.data->stamp != world.frame_stamp())
                                 continue;
 
-                        for (uint32_t got : chunk->ptr_data->enemies)
+                        for (uint32_t got : chunk.data->enemies)
                         {
                                 enemy* foe = store.enemy_at(got);
                                 if (foe == nullptr)
@@ -360,15 +360,15 @@ namespace
                 //----- 帧戳失效：推进一帧后，未重新插入的区块数据应被判定为过期 -----
                 world.frame_begin();
 
-                vector<shared_ptr<engine::Tree_Chunk_Data<chunk_entities>>> stale_chunks;
+                vector<engine::Tree_Chunk_Data<chunk_entities>> stale_chunks;
                 world.query_range(probe, 1.0f, stale_chunks);
 
                 bool stale_seen = false;
 
-                for (const shared_ptr<engine::Tree_Chunk_Data<chunk_entities>>& chunk : stale_chunks)
+                for (const engine::Tree_Chunk_Data<chunk_entities>& chunk : stale_chunks)
                 {
-                        if (chunk != nullptr && chunk->ptr_data != nullptr
-                                && chunk->ptr_data->stamp != world.frame_stamp())
+                        if (chunk.data != nullptr
+                                && chunk.data->stamp != world.frame_stamp())
                                 stale_seen = true;
                 }
 
@@ -1116,3 +1116,5 @@ int Stardust_Barrage::soak::run(int seconds)
 
         return ok ? 0 : 3;
 }
+
+

@@ -8,25 +8,11 @@
 地形
 地表图层：草地底色、草皮色斑、蜿蜒河道、草丛与花朵、河岸碎石
 
-为什么独立成文件：
-地表是"整图一次性生成、每帧只画可视区"的静数据，与 特效.h 里那批
-"事件驱动、随时生灭"的活动元素（粒子 / 冲击环 / 震动）生命周期完全不同；
-分开放置也避免特效模块继续膨胀。
-
-生成时机：
-<1>构造时生成一次（进主菜单时地表就已经在了）
-<2>渲染器 reset() 时重新生成 —— 每局开局的地形都不一样（河道相位、草皮色斑与植被分布）
-
-绘制位置（由渲染器调用）：
-相机内、背景之后：背景星空网格之上仍是地表，故网格线会成为浮在草地上的参考线。
-
-性能：
-全图植被过万，全量绘制会直接压垮帧率，故 draw() 内部按可视区做 AABB 裁剪，
-只绘制相机附近的一小片（余量见常量表 terrain_cull_margin）。
-
-开关：
-render.terrain_detail 关闭时不画草丛、花朵与碎石，只保留草地与河道
-（草地与河构成"地表是否成立"的底线，不随开关消失）。
+设计要点：
+<1>整图一次性生成、每帧只画可视区；河道条带合并为静态网格，植被与碎石按色调分批实例化
+<2>构造时只生成布局数据；网格资源在首次绘制时惰性创建（渲染器此时已就绪）
+<3>渲染器 reset() 时重新生成 —— 每局开局的地形都不一样（河道相位、植被分布）
+<4>render.terrain_detail 关闭时不画草丛、花朵与碎石，只保留草地与河道
 */
 
 namespace Stardust_Barrage
@@ -40,16 +26,16 @@ namespace Stardust_Barrage
                 //重新生成整张地图的地表布局（每局开局调用）
                 void regenerate(void);
 
-                //绘制地表（须在 BeginMode3D 之内，且位于背景之后、实体之前）
-                void draw(void) const;
+                //绘制地表（在实体之前）
+                void draw(void);
 
         private:
-                //一株植被：以单个三角面表达（草叶或花瓣）
+                //一株植被：十字草由同一三角面两向实例化（双面材质）
                 struct blade
                 {
                         //根部位置（世界坐标）
                         vec2 pos{};
-                        //朝向角（弧度）：叶面向该方向倾斜
+                        //朝向角（弧度）
                         float angle = 0.0f;
                         //根部宽度（世界单位）
                         float width = 4.0f;
@@ -57,8 +43,8 @@ namespace Stardust_Barrage
                         float height = 20.0f;
                         //是否花朵（花朵另叠一颗亮心）
                         bool flower = false;
-                        //颜色
-                        Color color{ 0, 0, 0, 0 };
+                        //色调下标（草 0..2 / 花 3..5）
+                        int tone = 0;
                 };
 
                 //河道中心线采样点
@@ -108,13 +94,14 @@ namespace Stardust_Barrage
                 void build_plants(void);
                 void build_pebbles(void);
 
+                //按当前布局重建河道静态网格（浅滩 / 河面 / 水光）
+                void rebuild_meshes(void);
+
                 //绘制：底色与色斑 / 河道 / 植被 / 碎石
-                void draw_ground(void) const;
-                void draw_river(void) const;
-                void draw_plants(void) const;
-                void draw_pebbles(void) const;
-                //绘制单株植被（花朵多叠一层花心）
-                void draw_blade(const blade& item) const;
+                void draw_ground(void);
+                void draw_river(void);
+                void draw_plants(void);
+                void draw_pebbles(void);
 
                 //河道中心线采样（沿世界 z 轴等步长排列）
                 vector<river_node> river;
@@ -127,7 +114,14 @@ namespace Stardust_Barrage
                 //河岸碎石
                 vector<pebble> pebbles;
 
-                //河道主 / 次 / 宽度三个正弦分量的相位（每局重随机，故同一张图的河道走向不同）
+                //河道静态网格（浅滩 / 河面 / 水光）
+                engine::Mesh_Handle bank_mesh = 0;
+                engine::Mesh_Handle water_mesh = 0;
+                engine::Mesh_Handle glow_mesh = 0;
+                //河道网格是否需要重建
+                bool mesh_dirty = true;
+
+                //河道主 / 次 / 宽度三个正弦分量的相位（每局重随机）
                 float phase_main = 0.0f;
                 float phase_sub = 0.0f;
                 float phase_width = 0.0f;

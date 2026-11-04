@@ -172,12 +172,12 @@ namespace Stardust_Barrage
                 //按编号取掉落物（不存在返回 nullptr）
                 drop* drop_at(uint64_t id);
 
-                //敌人容器（只读遍历用；不得对其增删排序）
-                vector<enemy>& enemies(void);
+                //敌人容器（只读遍历用；返回对象池当前有效区间的视图）
+                std::span<enemy> enemies(void);
                 //投射物容器
-                vector<projectile>& projectiles(void);
+                std::span<projectile> projectiles(void);
                 //掉落物容器
-                vector<drop>& drops(void);
+                std::span<drop> drops(void);
 
                 //玩家
                 player& hero(void);

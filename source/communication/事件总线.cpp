@@ -31,19 +31,18 @@ namespace Stardust_Barrage
                 : module_name(module_name)
         {
                 //<1>接入动作最先注册：把中转站的订阅登记接口包装成终端的接入回调
-                //显式包装为标准 function 类型，避免与其余注册方法的重载产生二义
-                terminal->attach_handler_register(
-                        function<void(const string&, const vector<engine::Event>&,
+                terminal->bind(engine::Port_ID::Broker_Attacher,
+                        function<void(const string&, const uint64_t&,
                                 function<void(shared_ptr<engine::Event>)>)>(
-                                [&broker](const string& name, const vector<engine::Event>& events,
+                                [&broker](const string& name, const uint64_t& key,
                                         function<void(shared_ptr<engine::Event>)> receiver)
                                 {
-                                        //登记订阅者编号、接收入口与订阅关系
-                                        broker.attach(name, events, receiver);
+                                        //登记订阅者编号、接收入口
+                                        broker.attach(name, key, receiver);
                                 }));
 
                 //<2>发送通道：模块发事件时由终端交回中转站分发
-                terminal->event_sender_register(
+                terminal->bind(engine::Port_ID::Evt_Sender,
                         function<void(shared_ptr<engine::Event>)>(
                                 [&broker](shared_ptr<engine::Event> evt)
                                 {
@@ -52,18 +51,44 @@ namespace Stardust_Barrage
                                 }));
 
                 //<3>接收入口：本模块自身的实时事件处理回调
-                //纯发送方不订阅任何事件，此时 handler 为空，跳过注册
                 if (handler != nullptr)
                 {
-                        terminal->event_receiver_register(
+                        terminal->bind(engine::Port_ID::Evt_Receiver,
                                 function<void(shared_ptr<engine::Event>)>(handler));
                 }
 
-                //<4>生成密钥：必须在 attach / send 之前，否则终端处于锁定态
-                acl_key = terminal.acl_key_gen();
+                //<4>生成密钥：必须在 attach / send 之前
+                const optional<int64_t> generated = terminal.key();
+                acl_key = generated.has_value() ? generated.value() : 0;
 
-                //<5>完成订阅登记：真正把模块名、订阅清单与接收入口写入中转站
-                terminal.attach(module_name, needed_events, acl_key);
+                //<5>完成接入登记：真正把模块名与接收入口写入中转站
+                terminal.attach(module_name, acl_key);
+
+                //<6>登记订阅清单：中转站按 Subscribed_Events/Add 事件建立订阅关系
+                if (!needed_events.empty())
+                {
+                        shared_ptr<engine::Event> subscribe =
+                                terminal.build("Subscribed_Events", "Add");
+
+                        //若事件构造成功
+                        if (subscribe != nullptr)
+                        {
+                                nlohmann::json events = nlohmann::json::array();
+                                for (const engine::Event& item : needed_events)
+                                {
+                                        events.push_back({
+                                                { "category", item.category },
+                                                { "tag", item.tag } });
+                                }
+
+                                subscribe->config["object"] = module_name;
+                                subscribe->config["acl_key"] = static_cast<uint64_t>(acl_key);
+                                subscribe->config["subscribed_events"] = events;
+
+                                //订阅事件不经中转站分发，直接交给其处理入口
+                                broker.process(subscribe);
+                        }
+                }
         }
 
         //构造事件（发送者即本节点模块名）
@@ -356,14 +381,18 @@ namespace Stardust_Barrage
                 //波次事件：提示新一波来袭
                 else if (evt->tag == event_tag_wave)
                 {
-                        push(TextFormat(text::notice_wave, static_cast<int>(
-                                evt->config.value("wave", 0))));
+                        char buffer[128];
+                        std::snprintf(buffer, sizeof(buffer), text::notice_wave,
+                                static_cast<int>(evt->config.value("wave", 0)));
+                        push(buffer);
                 }
                 //受击事件：提示剩余生命
                 else if (evt->tag == event_tag_hurt)
                 {
-                        push(TextFormat(text::notice_hurt, static_cast<int>(
-                                evt->config.value("hp", 0))));
+                        char buffer[128];
+                        std::snprintf(buffer, sizeof(buffer), text::notice_hurt,
+                                static_cast<int>(evt->config.value("hp", 0)));
+                        push(buffer);
                 }
                 //首领出场：提示并作为"硬仗开始"的信号
                 else if (evt->tag == event_tag_boss_spawn)
@@ -373,14 +402,18 @@ namespace Stardust_Barrage
                 //首领阶段切换：提示进入第几阶段（阶段号 0 起，显示用 +1）
                 else if (evt->tag == event_tag_boss_phase)
                 {
-                        push(TextFormat(text::notice_boss_phase, static_cast<int>(
-                                evt->config.value("phase", 0)) + 1));
+                        char buffer[128];
+                        std::snprintf(buffer, sizeof(buffer), text::notice_boss_phase,
+                                static_cast<int>(evt->config.value("phase", 0)) + 1);
+                        push(buffer);
                 }
                 //升级事件：提示当前等级
                 else if (evt->tag == event_tag_level_up)
                 {
-                        push(TextFormat(text::notice_level_up, static_cast<int>(
-                                evt->config.value("level", 1))));
+                        char buffer[128];
+                        std::snprintf(buffer, sizeof(buffer), text::notice_level_up,
+                                static_cast<int>(evt->config.value("level", 1)));
+                        push(buffer);
                 }
         }
 

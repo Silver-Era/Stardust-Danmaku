@@ -1,4 +1,4 @@
-#include "战斗系统.h"
+﻿#include "战斗系统.h"
 #include "常量表.h"
 
 /*
@@ -121,7 +121,7 @@ int Combat_System::narrow_tests(void) const
 void Combat_System::bullet_to_enemy(World& world, Entity_Store& store)
 {
         //投射物容器引用（卸载只置无效，容器结构不变，故可安全按下标遍历）
-        vector<projectile>& bullets = store.projectiles();
+        std::span<projectile> bullets = store.projectiles();
 
         for (size_t i = 0; i < bullets.size(); i++)
         {
@@ -133,25 +133,25 @@ void Combat_System::bullet_to_enemy(World& world, Entity_Store& store)
 
                 //广相：查询弹丸周围区块，搜索半径取"弹丸半径 + 最大敌人半径"
                 //这样任何可能与本弹相交的敌人都不会落在查询范围之外
-                vector<shared_ptr<engine::Tree_Chunk_Data<chunk_entities>>> chunks;
+                vector<engine::Tree_Chunk_Data<chunk_entities>> chunks;
                 world.query_range(shot.pos, shot.radius + setting::elite_radius, chunks);
 
                 //本发是否已在本次结算中被消耗（非穿透命中即消耗）
                 bool consumed = false;
 
-                for (const shared_ptr<engine::Tree_Chunk_Data<chunk_entities>>& chunk : chunks)
+                for (const engine::Tree_Chunk_Data<chunk_entities>& chunk : chunks)
                 {
                         if (consumed)
                                 break;
 
-                        if (chunk == nullptr || chunk->ptr_data == nullptr)
+                        if (chunk.data == nullptr)
                                 continue;
 
                         //区块帧戳非本帧说明是上一帧残留索引，跳过
-                        if (chunk->ptr_data->stamp != world.frame_stamp())
+                        if (chunk.data->stamp != world.frame_stamp())
                                 continue;
 
-                        for (uint32_t id : chunk->ptr_data->enemies)
+                        for (uint32_t id : chunk.data->enemies)
                         {
                                 if (consumed)
                                         break;
@@ -395,3 +395,5 @@ void Combat_System::publish_hurt(int hp, int max_hp)
 
         node.send(evt);
 }
+
+

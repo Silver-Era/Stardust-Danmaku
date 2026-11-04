@@ -66,8 +66,6 @@ namespace Stardust_Barrage
         private:
                 //是否打开
                 bool shown = false;
-                //raygui 字体与静态样式是否已初始化
-                bool styled = false;
                 //是否存在待应用的窗口设置改动
                 bool window_dirty = false;
         };

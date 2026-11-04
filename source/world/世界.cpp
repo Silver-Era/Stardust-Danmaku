@@ -1,4 +1,4 @@
-#include "世界.h"
+﻿#include "世界.h"
 
 /*
 世界实现
@@ -36,7 +36,7 @@ World::World(void)
                 coord_l{ 0, 0 }
         };
         //（引擎新版建树接口改名为 quadtree_build_smart，旧版拼作 qurdtree_build_smart）
-        manager.quadtree_build_smart(seeds);
+        manager.tree_build_smart(seeds);
 }
 
 //帧开始
@@ -62,17 +62,17 @@ void World::insert_projectile(uint32_t id, const vec2& pos)
 void World::insert(const vec2& pos, uint32_t id, bool is_enemy)
 {
         //单点区块句柄（引擎在查询中分配，句柄为 shared_ptr，离开作用域即释放）
-        shared_ptr<engine::Tree_Chunk_Data<chunk_entities>> handle;
+        engine::Tree_Chunk_Data<chunk_entities> handle;
 
         //单点查询：read_only=false 表示区块缺失时引擎即时分配，保证写入目标必定存在
-        manager.seek(vec_to_coord_l(pos), handle, false);
+        manager.get(vec_to_coord_l(pos), handle);
 
         //查询失败（越界且不可扩大 / 分配失败）时直接放弃本条索引
-        if (handle == nullptr)
+        if (handle.data == nullptr)
                 return;
 
         //取区块载荷
-        chunk_entities* data = handle->ptr_data.get();
+        chunk_entities* data = handle.data.get();
         if (data != nullptr)
         {
                 //帧戳不符说明是本帧首次落入该区块，先清空上一帧残留
@@ -93,7 +93,7 @@ void World::insert(const vec2& pos, uint32_t id, bool is_enemy)
 
 //范围查询
 void World::query_range(const vec2& center, float radius,
-        vector<shared_ptr<engine::Tree_Chunk_Data<chunk_entities>>>& out)
+        vector<engine::Tree_Chunk_Data<chunk_entities>>& out)
 {
         //矩形四边（引擎约定：Rect2 形参顺序为 左、右、上、下，其中 up 为纵坐标上界）
         float left = center.x - radius;
@@ -106,11 +106,11 @@ void World::query_range(const vec2& center, float radius,
                 static_cast<int64_t>(ceil(up)), static_cast<int64_t>(floor(down)) };
 
         //read_only=true：只返回既有区块，不建树、不产生新分配
-        manager.seek(range, out, true);
+        manager.seek(range, out);
 }
 
 //释放区块集合
-void World::release_chunks(vector<shared_ptr<engine::Tree_Chunk_Data<chunk_entities>>>& chunks)
+void World::release_chunks(vector<engine::Tree_Chunk_Data<chunk_entities>>& chunks)
 {
         //区块句柄为 shared_ptr，无需手工回收，清空容器即完成释放
         chunks.clear();

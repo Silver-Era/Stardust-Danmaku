@@ -1,4 +1,4 @@
-#ifndef 星屑弹幕_特效_H
+﻿#ifndef 星屑弹幕_特效_H
 #define 星屑弹幕_特效_H
 
 #include "../foundation/前置头文件包含.h"
@@ -55,7 +55,7 @@ namespace Stardust_Barrage
                 //绘制背景（相机内、实体下方）：地面网格与星空
                 void draw_background(void) const;
                 //绘制投射物泛光与拖尾（相机内、投射物本体之上）
-                void draw_glow(vector<projectile>& list) const;
+                void draw_glow(std::span<projectile> list) const;
                 //绘制枪口迸发、粒子与冲击环（相机内、实体上方）
                 void draw_world(void) const;
                 //绘制伤害数字（界面相机内，叠加于 HUD 之上）
@@ -65,6 +65,9 @@ namespace Stardust_Barrage
 
                 //当前相机震动偏移（屏幕像素；未启用或已衰减完则返回零向量）
                 vec2 shake_offset(void) const;
+
+                //表现层时钟（秒；供渲染器的呼吸 / 自转等动画使用）
+                float time(void) const;
 
         private:
                 //事件处理
@@ -170,6 +173,8 @@ namespace Stardust_Barrage
                 //震动剩余强度（屏幕像素）与计时
                 float shake_strength = 0.0f;
                 float shake_clock = 0.0f;
+                //表现层时钟（秒；推进时累加，供闪烁 / 脉动使用）
+                float clock = 0.0f;
                 //受击红闪剩余时间（秒）
                 float flash_time = 0.0f;
                 //升级全屏光环剩余时间（秒）
@@ -184,3 +189,4 @@ namespace Stardust_Barrage
 }
 
 #endif
+

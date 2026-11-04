@@ -1,4 +1,4 @@
-#include "前置头文件包含.h"
+﻿#include "前置头文件包含.h"
 #include "公共类型.h"
 #include "常量表.h"
 #include "设置数据.h"
@@ -19,8 +19,8 @@
 #include "升级界面.h"
 #include "功能自检.h"
 #include "视口.h"
-#include "字体.h"
 #include "界面文案.h"
+#include "渲染上下文.h"
 
 /*
 主调函数
@@ -30,48 +30,119 @@
 <2>星屑弹幕.exe --self-test     无头自检（逻辑正确性）
 <3>星屑弹幕.exe --soak <秒>     无头压测（性能指标取数）
 
-逻辑帧序不在此处，而在 帧推进.cpp —— 窗口主循环与无头压测必须走同一份帧序，
-否则压测数据不代表真实运行路径。
+逻辑帧序不在此处，而在 帧推进.cpp —— 窗口主循环与无头压测必须走同一份帧序。
 
-启动顺序中的两处硬约束：
-<1>设置必须先于 view::init 装载，窗口类设置（全屏 / 分辨率）才能在首帧就生效
-<2>界面字体必须先于设置浮层可绘制，raygui 的 GuiSetFont 依赖已加载的字体
+窗口与界面：
+<1>渲染上下文负责渲染器与 Dear ImGui 的创建 / 帧推进
+<2>三维绘制项由渲染器在主循环内登记，界面层在 ImGui 帧内绘制
+<3>键鼠输入由渲染上下文的 SDL 事件回调采集（按键沿在消费后清除）
 
 输入按键：
 WASD / 方向键  移动
 回车 / 空格    主菜单开始、结算重开
 R              结算重开
 ESC            主菜单 / 游玩中呼出设置浮层；结算返回主菜单
-               浮层打开时 ESC 关闭浮层；浮层内另有"退出游戏"选项
+P              游玩中暂停 / 继续
 */
 
 using namespace Stardust_Barrage;
 
-//读取移动输入（返回未归一化的方向分量）
-static vec2 read_move_input(void)
+namespace
 {
-        vec2 dir{ 0.0f, 0.0f };
+        //界面会话状态（UI 回调读取；主循环写入）
+        struct Ui_State
+        {
+                //界面对象
+                Screen* screen = nullptr;
+                Settings_Panel* settings = nullptr;
+                Upgrade_Panel* upgrade = nullptr;
+                Renderer* renderer = nullptr;
+                Progression_System* prog = nullptr;
 
-        //水平：A/左 为负，D/右 为正
-        if (IsKeyDown(KEY_A) || IsKeyDown(KEY_LEFT))
-                dir.x -= 1.0f;
-        if (IsKeyDown(KEY_D) || IsKeyDown(KEY_RIGHT))
-                dir.x += 1.0f;
+                //当前阶段与浮层
+                game_state state = game_state::menu;
+                bool paused = false;
+                bool settings_visible = false;
+                bool upgrade_visible = false;
 
-        //垂直：W/上 为负（屏幕纵坐标向下为正），S/下 为正
-        if (IsKeyDown(KEY_W) || IsKeyDown(KEY_UP))
-                dir.y -= 1.0f;
-        if (IsKeyDown(KEY_S) || IsKeyDown(KEY_DOWN))
-                dir.y += 1.0f;
+                //结算快照
+                result_summary result{};
 
-        return dir;
-}
+                //界面产生的待处理动作
+                settings_action pending_settings = settings_action::none;
+                int pending_pick = -1;
+                bool quit_requested = false;
+        };
 
-//是否为"确认"按键（开始 / 重开）
-static bool confirm_pressed(void)
-{
-        return IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_KP_ENTER)
-                || IsKeyPressed(KEY_SPACE);
+        //当前界面会话（UI 回调经此取数据）
+        Ui_State* g_ui = nullptr;
+
+        //读取移动输入（返回未归一化的方向分量）
+        vec2 read_move_input(void)
+        {
+                vec2 dir{ 0.0f, 0.0f };
+
+                //水平：A/左 为负，D/右 为正
+                if (render_ctx::key_down(SDL_SCANCODE_A) || render_ctx::key_down(SDL_SCANCODE_LEFT))
+                        dir.x -= 1.0f;
+                if (render_ctx::key_down(SDL_SCANCODE_D) || render_ctx::key_down(SDL_SCANCODE_RIGHT))
+                        dir.x += 1.0f;
+
+                //垂直：W/上 为负（屏幕纵坐标向下为正），S/下 为正
+                if (render_ctx::key_down(SDL_SCANCODE_W) || render_ctx::key_down(SDL_SCANCODE_UP))
+                        dir.y -= 1.0f;
+                if (render_ctx::key_down(SDL_SCANCODE_S) || render_ctx::key_down(SDL_SCANCODE_DOWN))
+                        dir.y += 1.0f;
+
+                return dir;
+        }
+
+        //是否为"确认"按键（开始 / 重开）
+        bool confirm_pressed(void)
+        {
+                return render_ctx::key_pressed(SDL_SCANCODE_RETURN)
+                        || render_ctx::key_pressed(SDL_SCANCODE_KP_ENTER)
+                        || render_ctx::key_pressed(SDL_SCANCODE_SPACE);
+        }
+
+        //每帧界面绘制（在 ImGui 帧内、三维绘制项已登记之后调用）
+        void ui_frame(void)
+        {
+                Ui_State& ui = *g_ui;
+
+                if (ui.state == game_state::menu)
+                {
+                        //主菜单（整屏底色由界面自身铺满）
+                        ui.screen->draw_menu(career::get().best_score, career::get().best_wave);
+                }
+                else
+                {
+                        //游玩 / 结算：HUD 与提示
+                        ui.renderer->draw_hud();
+
+                        if (ui.state == game_state::over)
+                                ui.screen->draw_over(ui.result);
+
+                        if (ui.state == game_state::playing && ui.paused)
+                                ui.screen->draw_pause();
+                }
+
+                //设置浮层（可叠加在任何阶段之上）
+                if (ui.settings_visible)
+                {
+                        const settings_action action = ui.settings->draw();
+                        if (action != settings_action::none)
+                                ui.pending_settings = action;
+                }
+
+                //升级浮层（优先级最高）
+                if (ui.upgrade_visible)
+                {
+                        const int pick = ui.upgrade->draw(*ui.prog);
+                        if (pick >= 0)
+                                ui.pending_pick = pick;
+                }
+        }
 }
 
 int main(int argc, char** argv)
@@ -98,31 +169,21 @@ int main(int argc, char** argv)
         //---------- 事件系统（中转站必须先于全部订阅者构造）----------
         engine::Event_Broker broker;
 
-        //---------- 设置装载 ----------
-        //先于建窗与视口初始化：窗口类设置（全屏 / 分辨率）要在首帧就被采纳
-        config::load(broker);
+        //窗口模式不再保留控制台窗口（日志仍会写入，但不再遮挡游戏画面）
+        FreeConsole();
 
-        //---------- 生涯记录装载 ----------
-        //与设置同目录的独立文件，只读一次；刷新纪录时由结算处即时落盘
+        //---------- 设置与生涯记录装载 ----------
+        config::load(broker);
         career::load();
 
-        //---------- 窗口 ----------
-        //可缩放 + 垂直同步 + 4 倍多重采样：窗口大小自适应与圆/线基元的抗锯齿
-        SetConfigFlags(FLAG_WINDOW_RESIZABLE | FLAG_VSYNC_HINT | FLAG_MSAA_4X_HINT);
-
-        //先按设计分辨率建窗，随后由 view::init 按已装载的设置调整并居中
-        InitWindow(setting::design_width, setting::design_height, text::game_title);
-
-        //禁用 raylib 默认退出键（ESC）：ESC 在本作中另有语义（呼出设置 / 返回菜单），
-        //若保留默认行为，按 ESC 会直接关窗，与界面约定冲突
-        SetExitKey(KEY_NULL);
-
-        //视口：按设置决定窗口尺寸并居中，随后加载界面字体
+        //---------- 渲染上下文与视口 ----------
+        if (!render_ctx::init())
+        {
+                cerr << "[启动失败] 渲染器初始化失败（Vulkan / SDL3 不可用）。\n";
+                return 1;
+        }
+        view::bind_renderer(render_ctx::renderer());
         view::init();
-        ui_font::load();
-
-        //逻辑帧率上限（与垂直同步互为兜底；实际值每帧现取设置，见主循环）
-        SetTargetFPS(config::get().render.fps_limit);
 
         //---------- 订阅者 ----------
         Score_Board score_board(broker);
@@ -142,14 +203,20 @@ int main(int argc, char** argv)
         Settings_Panel settings_panel;
         Upgrade_Panel upgrade_panel;
 
+        //界面会话
+        Ui_State ui;
+        ui.screen = &screen;
+        ui.settings = &settings_panel;
+        ui.upgrade = &upgrade_panel;
+        ui.renderer = &renderer;
+        ui.prog = &prog;
+        g_ui = &ui;
+        render_ctx::ui_draw_set(ui_frame);
+
         //性能观测输出节拍（每秒一条）
         float obs_timer = 0.0f;
 
-        //主菜单"退出游戏"（浮层内）与窗口关闭共用的退出标记
-        bool quit_requested = false;
-
-        //重开一局：逐个卸载而非 clear（clear 会把 ID 分配器重置到 0，
-        //与"0 = 非法 ID"哨兵冲突，详见 实体.h 说明）
+        //重开一局：逐个卸载而非 clear
         auto reset_run = [&](void)
         {
                 store.reset();
@@ -169,9 +236,9 @@ int main(int argc, char** argv)
         {
                 frame_view view;
                 view.hero = &store.hero();
-                view.enemies = &store.enemies();
-                view.projectiles = &store.projectiles();
-                view.drops = &store.drops();
+                view.enemies = store.enemies();
+                view.projectiles = store.projectiles();
+                view.drops = store.drops();
                 view.notices = &hud.notices();
                 view.score = score_board.score();
                 view.wave = wave.wave();
@@ -182,7 +249,7 @@ int main(int argc, char** argv)
                 view.combo = score_board.combo();
                 view.combo_best = score_board.combo_best();
 
-                //当前首领（无则保持 nullptr，顶部血条据此决定是否显示）
+                //当前首领
                 for (enemy& foe : store.enemies())
                 {
                         if (foe.valid() && foe.kind == enemy_kind::boss)
@@ -195,10 +262,10 @@ int main(int argc, char** argv)
                 return view;
         };
 
-        //结算数据快照：玩家阵亡时组装一次，结算画面的每一帧都读这一份（数值不再随局面变化）
+        //结算数据快照
         result_summary last_result{};
 
-        //组装结算数据：顺带提交生涯记录并取回"是否刷新纪录"与最新最高分
+        //组装结算数据：顺带提交生涯记录
         auto finish_run = [&](void)
         {
                 result_summary result;
@@ -210,12 +277,10 @@ int main(int argc, char** argv)
                 result.best_combo = score_board.combo_best();
                 result.elapsed = wave.elapsed_time();
 
-                //每秒伤害：时长过短（开局即亡）时不给除零，直接记 0
                 result.dps = (result.elapsed > 0.01f)
                         ? static_cast<float>(stats.damage_dealt()) / result.elapsed
                         : 0.0f;
 
-                //提交生涯记录：有刷新才落盘
                 result.new_record = career::submit(result.score, result.wave, result.level,
                         result.best_combo);
                 result.best_score = career::get().best_score;
@@ -223,33 +288,26 @@ int main(int argc, char** argv)
                 last_result = result;
         };
 
-        while (!quit_requested && !WindowShouldClose())
+        while (!ui.quit_requested && !render_ctx::close_requested())
         {
-                //---------- 窗口尺寸自适应 ----------
-                //每帧检查一次实际尺寸（内部判定是否真的变化），
-                //拖动边缘或最大化后，缩放系数与相机随之更新
+                //---------- 输入位置与窗口 ----------
+                view::pointer_position_set(render_ctx::mouse_x(), render_ctx::mouse_y());
                 view::refresh();
 
-                //帧率上限每帧现取：设置界面一改，下一帧即生效（无需重启）
-                SetTargetFPS(config::get().render.fps_limit);
+                const float dt = render_ctx::dt();
 
-                //---------- 浮层优先级链 ----------
-                //升级浮层优先级最高：游玩中、玩家存活且存在候选时弹出。
-                //候选由成长系统在升级判定后抽取，故候选数 > 0 即等价于"有待选"。
-                //弹出期间整帧冻结；设置浮层在升级浮层不显示时才可能打开，二者同帧互斥
-                bool upgrade_visible = (screen.state() == game_state::playing)
+                //---------- 浮层判定 ----------
+                const bool upgrade_visible = (screen.state() == game_state::playing)
                         && store.hero().alive && (prog.candidate_num() > 0);
 
                 //---------- 输入与逻辑 ----------
-                //浮层打开时整帧冻结：既不推进帧序，也不响应游玩输入，
-                //仅由浮层自身处理交互（升级浮层在绘制段处理点击）
                 if (upgrade_visible)
                 {
                         //升级浮层打开：本帧不推进帧序、不响应游玩输入
                 }
                 else if (settings_panel.visible())
                 {
-                        if (IsKeyPressed(KEY_ESCAPE))
+                        if (render_ctx::key_pressed(SDL_SCANCODE_ESCAPE))
                                 settings_panel.close();
                 }
                 else if (screen.state() == game_state::menu)
@@ -257,128 +315,109 @@ int main(int argc, char** argv)
                         //主菜单：确认键开始，ESC 呼出设置浮层
                         if (confirm_pressed())
                         {
-                                //从主菜单开始一律开新局：否则上一局的残留状态
-                                //（尤其是"已阵亡"的玩家）会让开局即结算
                                 reset_run();
                                 screen.to_playing();
                         }
-                        else if (IsKeyPressed(KEY_ESCAPE))
+                        else if (render_ctx::key_pressed(SDL_SCANCODE_ESCAPE))
                                 settings_panel.open();
                 }
                 else if (screen.state() == game_state::over)
                 {
                         //结算：确认键或 R 重开，ESC 回主菜单
-                        if (confirm_pressed() || IsKeyPressed(KEY_R))
+                        if (confirm_pressed() || render_ctx::key_pressed(SDL_SCANCODE_R))
                         {
                                 reset_run();
                                 screen.to_playing();
                         }
-                        else if (IsKeyPressed(KEY_ESCAPE))
+                        else if (render_ctx::key_pressed(SDL_SCANCODE_ESCAPE))
                                 screen.to_menu();
                 }
                 else
                 {
-                        /*
-                        游玩中：
-                        <1>暂停时只有 ESC（返回主菜单）与 P（继续）两件事
-                        <2>未暂停时 ESC 呼出设置浮层、P 进入暂停（两者本帧都不再推进帧序）
-                        */
+                        //游玩中：暂停态只响应 ESC 与 P
                         if (screen.paused())
                         {
-                                if (IsKeyPressed(KEY_ESCAPE))
+                                if (render_ctx::key_pressed(SDL_SCANCODE_ESCAPE))
                                         screen.to_menu();
-                                else if (IsKeyPressed(KEY_P))
+                                else if (render_ctx::key_pressed(SDL_SCANCODE_P))
                                         screen.set_paused(false);
                         }
-                        else if (IsKeyPressed(KEY_ESCAPE))
+                        else if (render_ctx::key_pressed(SDL_SCANCODE_ESCAPE))
                                 settings_panel.open();
-                        else if (IsKeyPressed(KEY_P))
+                        else if (render_ctx::key_pressed(SDL_SCANCODE_P))
                                 screen.set_paused(true);
                         else
                         {
-                                //----- 游玩帧：帧序全部在 帧推进.cpp -----
-                                float dt = GetFrameTime();
-
+                                //游玩帧：帧序全部在 帧推进.cpp
                                 advance_play_frame(world, store, weapon, wave, boss, combat, prog,
                                         score_board, hud, read_move_input(), dt);
 
-                                //死亡判定：转入结算并组装一次结算数据（顺带提交生涯记录）
+                                //死亡判定
                                 if (!store.hero().alive)
                                 {
                                         screen.to_over();
                                         finish_run();
                                 }
 
-                                //性能观测：每秒打印实体数与窄相判定量
+                                //性能观测
                                 obs_timer += dt;
                                 if (obs_timer >= 1.0f)
                                 {
                                         obs_timer -= 1.0f;
-                                        cout << format("[obs] enemies {} | projectiles {} | narrow {} | win {}x{} | fps {}\n",
+                                        cout << format("[obs] enemies {} | projectiles {} | narrow {} | win {}x{} | frame {:.2f} ms\n",
                                                 store.enemy_alive(), store.projectile_alive(),
                                                 combat.narrow_tests(), view::width(), view::height(),
-                                                GetFPS());
+                                                render_ctx::frame_ms());
                                 }
                         }
                 }
 
-                //设置的延迟写回：无论浮层是否打开都要推进，否则关闭浮层后写不出去
-                config::tick(GetFrameTime());
+                //设置延迟写回
+                config::tick(dt);
 
-                //表现层推进：粒子 / 冲击环 / 震动 / 红闪衰减
-                //游玩与结算都推进——否则阵亡瞬间的红闪会随冻结画面永久定格；
-                //主菜单、设置浮层与暂停态下不推进，保持画面真正的静止
+                //表现层推进
                 if (screen.state() != game_state::menu && !settings_panel.visible()
                         && !upgrade_visible && !screen.paused())
-                        renderer.advance(GetFrameTime());
+                        renderer.advance(dt);
 
-                //---------- 绘制 ----------
-                BeginDrawing();
-
-                if (screen.state() == game_state::menu)
-                        screen.draw_menu(career::get().best_score, career::get().best_wave);
-                else
-                {
+                //---------- 三维绘制项登记 ----------
+                if (screen.state() != game_state::menu)
                         renderer.draw_play(make_view());
 
-                        //结算遮罩叠加在冻结的游玩画面之上（读阵亡时组装的快照）
-                        if (screen.state() == game_state::over)
-                                screen.draw_over(last_result);
+                //---------- 界面状态同步 ----------
+                ui.state = screen.state();
+                ui.paused = screen.paused();
+                ui.settings_visible = settings_panel.visible();
+                ui.upgrade_visible = upgrade_visible;
+                ui.result = last_result;
+                ui.pending_settings = settings_action::none;
+                ui.pending_pick = -1;
 
-                        //暂停浮层叠加在最上层（暂停期间下层画面保持冻结不变）
-                        if (screen.state() == game_state::playing && screen.paused())
-                                screen.draw_pause();
-                }
+                //本帧输入已消费，清空按键沿（渲染层在本帧事件泵中产生的新沿留到下一帧）
+                render_ctx::input_edges_clear();
 
-                //设置浮层叠加在最上层（浮层打开时下层画面保持冻结不变）
-                if (settings_panel.visible())
+                //---------- 推进一帧（含界面绘制） ----------
+                if (!render_ctx::frame())
+                        break;
+
+                //---------- 消费界面动作 ----------
+                if (ui.pending_settings == settings_action::resume)
+                        settings_panel.close();
+                else if (ui.pending_settings == settings_action::menu)
                 {
-                        settings_action act = settings_panel.draw();
-
-                        if (act == settings_action::resume)
-                                settings_panel.close();
-                        else if (act == settings_action::menu)
-                        {
-                                settings_panel.close();
-                                screen.to_menu();
-                        }
-                        else if (act == settings_action::quit)
-                                quit_requested = true;
+                        settings_panel.close();
+                        screen.to_menu();
                 }
+                else if (ui.pending_settings == settings_action::quit)
+                        ui.quit_requested = true;
 
-                //升级浮层：优先级高于设置浮层，弹出期间下层画面与上一帧完全一致。
-                //点中的候选由成长系统落地（本界面只回传下标，不改任何玩法状态）
-                if (upgrade_visible)
+                if (ui.pending_pick >= 0)
                 {
-                        int pick = upgrade_panel.draw(prog);
-                        if (pick >= 0)
-                                prog.apply_pick(pick, store);
+                        prog.apply_pick(ui.pending_pick, store);
+                        ui.pending_pick = -1;
                 }
-
-                EndDrawing();
 
                 //---------- 窗口类设置改动 ----------
-                //放在帧末应用：绘制中途重建窗口会导致本帧后续绘制错位
                 if (settings_panel.window_pending())
                 {
                         view::apply_window();
@@ -386,17 +425,15 @@ int main(int argc, char** argv)
                 }
         }
 
-        //退出前强制落盘：延迟写回可能尚未到点，最后一刻的改动不能丢
+        //退出前强制落盘
         config::flush();
-
-        //生涯记录的写入是"提交即落盘"，此处调用只作形状一致与将来改为延迟写回的入口
         career::flush();
 
-        //字体纹理须在关窗之前释放（关窗后 OpenGL 上下文已销毁）
-        ui_font::unload();
+        //关闭渲染上下文（内部先等尽在途帧再销毁 UI 后端与渲染器）
+        render_ctx::ui_draw_set(nullptr);
+        render_ctx::shutdown();
 
-        CloseWindow();
-
-        //正常退出（非自检/压测失败）
+        //正常退出
         return 0;
 }
+

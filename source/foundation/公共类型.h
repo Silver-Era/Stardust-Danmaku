@@ -17,6 +17,67 @@
 namespace Stardust_Barrage
 {
         //========================================================================
+        // 零、轻量值类型（替代原 raylib 的 Vector2 / Vector3 / Color）
+        //    仅承载数据，不含任何图形库语义；渲染层需要时再换算成浮点数组
+        //========================================================================
+
+        //二维向量
+        struct Vector2
+        {
+                //横分量
+                float x = 0.0f;
+                //纵分量
+                float y = 0.0f;
+        };
+
+        //三维向量
+        struct Vector3
+        {
+                //横分量
+                float x = 0.0f;
+                //纵分量
+                float y = 0.0f;
+                //纵轴分量（渲染层中为高度轴）
+                float z = 0.0f;
+        };
+
+        //颜色（8 位通道，语义与旧呈现层一致）
+        struct Color
+        {
+                //红通道
+                unsigned char r = 0;
+                //绿通道
+                unsigned char g = 0;
+                //蓝通道
+                unsigned char b = 0;
+                //不透明度
+                unsigned char a = 255;
+        };
+
+        //颜色转为渲染层用的浮点四元组（各分量归一化到 0..1）
+        inline void color_to_rgba(const Color& color, float out[4])
+        {
+                out[0] = static_cast<float>(color.r) / 255.0f;
+                out[1] = static_cast<float>(color.g) / 255.0f;
+                out[2] = static_cast<float>(color.b) / 255.0f;
+                out[3] = static_cast<float>(color.a) / 255.0f;
+        }
+
+        //颜色按比例淡出（乘性缩放 RGB，A 通道按比例保留）
+        inline Color color_fade(const Color& base, float t)
+        {
+                if (t < 0.0f)
+                        t = 0.0f;
+                if (t > 1.0f)
+                        t = 1.0f;
+                return Color{
+                        static_cast<unsigned char>(base.r * t),
+                        static_cast<unsigned char>(base.g * t),
+                        static_cast<unsigned char>(base.b * t),
+                        static_cast<unsigned char>(base.a * t) };
+        }
+
+        //========================================================================
         // 一、坐标别名（复用引擎层模板）
         //    引擎四叉树的查询接口统一收 64 位坐标（Point2l / Rect2l），
         //    32 位别名保留给自检等仍按 int 处理的场合

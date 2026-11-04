@@ -235,7 +235,7 @@ namespace Stardust_Barrage::config
                 {
                         if (evt == nullptr || !evt->config.is_object())
                                 return;
-                        if (evt->target_object != settings_module)
+                        if (evt->receiver != settings_module)
                                 return;
 
                         settings loaded = parse(evt->config);
@@ -300,17 +300,17 @@ namespace Stardust_Barrage::config
 
                 //<3>把加载器的终端接口接到本作中转站
                 //接入动作：Event_Terminal::attach 的真正落点
-                loader_holder->event_terminal->attach_handler_register(
-                        function<void(const string&, const vector<engine::Event>&,
+                loader_holder->event_terminal->bind(engine::Port_ID::Broker_Attacher,
+                        function<void(const string&, const uint64_t&,
                                 function<void(shared_ptr<engine::Event>)>)>(
-                                [&broker](const string& name, const vector<engine::Event>& events,
+                                [&broker](const string& name, const uint64_t& key,
                                         function<void(shared_ptr<engine::Event>)> entry)
                                 {
-                                        broker.attach(name, events, entry);
+                                        broker.attach(name, key, entry);
                                 }));
 
                 //发送通道（单事件）
-                loader_holder->event_terminal->event_sender_register(
+                loader_holder->event_terminal->bind(engine::Port_ID::Evt_Sender,
                         function<void(shared_ptr<engine::Event>)>(
                                 [&broker](shared_ptr<engine::Event> evt)
                                 {
@@ -318,27 +318,18 @@ namespace Stardust_Barrage::config
                                 }));
 
                 //发送通道（多事件）：引擎投递配置走的就是这一条
-                loader_holder->event_terminal->event_sender_register(
+                loader_holder->event_terminal->bind(engine::Port_ID::Evts_Sender,
                         function<void(vector<shared_ptr<engine::Event>>)>(
                                 [&broker](vector<shared_ptr<engine::Event>> events)
                                 {
                                         broker.receive(events);
                                 }));
 
-                //交互通道：接收者存在性检查走这一条（缺则不投递）
-                loader_holder->event_terminal->event_interactor_register(
-                        function<shared_ptr<engine::Event>(shared_ptr<engine::Event>)>(
-                                [&broker](shared_ptr<engine::Event> evt)
-                                {
-                                        return broker.process(evt);
-                                }));
-
                 //<4>完成订阅登记（内部注册事件接收入口并 attach）
                 loader_holder->attach();
 
-                //<5>投递可信根：登记 assets/config 下的索引目录与配置目录，
-                //引擎随即递归扫描索引目录、解析路由文件并投递配置
-                shared_ptr<engine::Event> root = node_holder->build_event("Belived_Root", "Load");
+                //<5>投递可信根：登记 assets/config 下的索引目录与配置目录
+                shared_ptr<engine::Event> root = node_holder->build_event("Believed_Root", "Load");
                 if (root != nullptr)
                 {
                         root->config["route"] = string(settings_route_dir);
