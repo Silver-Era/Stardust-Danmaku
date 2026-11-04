@@ -81,6 +81,8 @@ namespace Stardust_Barrage
         private:
                 //绘制"贴近地图边缘"的屏幕边缘警示
                 void draw_edge_alert(void) const;
+                //绘制贴地接地暗盘（替代渲染核心的不稳定方向光阴影）
+                void draw_contact_shadows(const frame_view& view) const;
                 //绘制玩家
                 void draw_player(const player& hero) const;
                 //绘制敌人
@@ -104,6 +106,8 @@ namespace Stardust_Barrage
                 Effects effects;
                 //本帧视图（draw_play 写入、draw_hud 读取）
                 frame_view current_view;
+                //帧率估计（一阶平滑；供 HUD 显示，避免用单帧渲染耗时反推）
+                float fps_estimate = 60.0f;
         };
 }
 

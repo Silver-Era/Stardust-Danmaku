@@ -278,6 +278,9 @@ void Renderer::draw_play(const frame_view& view)
         //地表
         terrain.draw();
 
+        //接地暗盘（在实体之前铺一层，替代渲染核心不稳定且覆盖范围受限的方向光阴影）
+        draw_contact_shadows(view);
+
         //掉落物
         if (!view.drops.empty())
                 draw_drops(view.drops);
@@ -298,6 +301,60 @@ void Renderer::draw_play(const frame_view& view)
 
         //粒子与冲击环
         effects.draw_world();
+}
+
+//绘制贴地接地暗盘（实例化一次提交；不写深度、半透明叠加）
+void Renderer::draw_contact_shadows(const frame_view& view) const
+{
+        std::vector<float> transforms;
+        transforms.reserve((view.enemies.size() + view.drops.size() + 1u) * 16u);
+
+        //把一枚暗盘写入实例数组（圆盘网格位于 XY 平面，绕 X 轴压平到地面）
+        auto append_shadow = [&transforms](const vec2& pos, float radius)
+        {
+                const float position[3] = { pos.x, -0.12f, pos.y };
+                const float scale_factor[3] = { radius, radius, 1.0f };
+
+                float transform[16];
+                render_ctx::transform_build(transform, position, 0.0f, -pi * 0.5f, 0.0f, scale_factor);
+                transforms.insert(transforms.end(), transform, transform + 16);
+        };
+
+        //玩家
+        if (view.hero != nullptr && view.hero->alive)
+                append_shadow(view.hero->pos, view.hero->radius * 1.15f);
+
+        //敌人（首领与精英按体量放大；小兵与特殊兵种按碰撞半径）
+        for (enemy& foe : view.enemies)
+        {
+                if (!foe.valid())
+                        continue;
+
+                float scale = 1.05f;
+                if (foe.kind == enemy_kind::boss)
+                        scale = 1.60f;
+                else if (foe.kind == enemy_kind::elite)
+                        scale = 1.25f;
+
+                append_shadow(foe.pos, foe.radius * scale);
+        }
+
+        //掉落物
+        for (drop& item : view.drops)
+        {
+                if (!item.valid())
+                        continue;
+                append_shadow(item.pos, item.radius * 0.95f);
+        }
+
+        //一次性实例化提交
+        const uint32_t count = static_cast<uint32_t>(transforms.size() / 16u);
+        if (count == 0)
+                return;
+
+        render_ctx::draw_instanced(render_ctx::mesh_disc(),
+                render_ctx::material_get(Color{ 0, 0, 0, 96 }, false, false, 0.0f, true),
+                transforms.data(), count);
 }
 
 //绘制玩家
@@ -586,11 +643,14 @@ void Renderer::draw_hud(void)
         //帧率（屏幕右上角；受设置开关控制）
         if (config::get().render.show_fps)
         {
-                const float frame_ms = render_ctx::frame_ms();
-                const int fps = (frame_ms > 0.01f) ? static_cast<int>(1000.0f / frame_ms) : 0;
+                //按实际帧间隔估计（不能用单帧渲染耗时反推，否则会显示上千的假帧率）
+                const float frame_dt = render_ctx::dt();
+                const float instant = (frame_dt > 1e-5f) ? (1.0f / frame_dt) : fps_estimate;
+                fps_estimate += (instant - fps_estimate) * 0.12f;
 
                 char text[32];
-                std::snprintf(text, sizeof(text), "FPS %d", fps);
+                std::snprintf(text, sizeof(text), "FPS %d",
+                        static_cast<int>(fps_estimate + 0.5f));
                 render_ctx::ui_text(text, static_cast<float>(view::layout_width()) - 8.0f,
                         6.0f, 20.0f, color_text, 2);
         }

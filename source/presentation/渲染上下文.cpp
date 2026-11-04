@@ -476,10 +476,17 @@ bool render_ctx::init(void)
         g_renderer.scene_apply(camera, light, fog);
         g_renderer.pbr_enable_set(true);
         g_renderer.pbr_roughness_set(0.85f);
-        g_renderer.shadow_enable_set(true);
-        g_renderer.shadow_softness_set(0.5f);
-        g_renderer.shadow_strength_set(0.85f);
-        g_renderer.shadow_range_set(42.0f, 1.0f, 120.0f);
+        /*
+        方向光阴影（渲染核心）在本作场景下不启用
+        原因：核心的单级阴影把光源机位固定在原点、正交范围固定、深度跨度按默认 59 写死，
+        且所有非文字绘制项一律投影（没有逐对象“是否投影”控制）；
+        本作地图 6400×3600、相机跟随玩家，阴影会在原地抖动并随相机移动闪断。
+        画面上的接地感改由表现层自绘的贴地暗盘承担（见 渲染器.cpp 的 draw_contact_shadows）。
+        */
+        g_renderer.shadow_enable_set(false);
+
+        //距离雾：远处地表向背景色淡出，增强纵深（近距离几乎无影响）
+        g_renderer.fog_exp2_set(fog.color, 0.00035f, 400.0f);
 
         //全屏设置（窗口已创建，非全屏时再按档位设尺寸）
         //此处临时置就绪标记，使 apply_window 不被前置检查拦下（失败路径均已提前返回）
