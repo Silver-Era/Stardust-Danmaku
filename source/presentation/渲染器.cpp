@@ -80,12 +80,16 @@ namespace
         constexpr Color color_edge_alert{ 255, 96, 72, 255 };
 
         //HUD 尺寸（设计单位）
-        constexpr float hud_margin = 20.0f;
-        constexpr float hud_score_size = 30.0f;
-        constexpr float hud_small_size = 20.0f;
-        constexpr float hud_hp_size = 18.0f;
-        constexpr float hud_combo_size = 26.0f;
-        constexpr float notice_size = 22.0f;
+        constexpr float hud_margin = 18.0f;
+        constexpr float hud_score_size = 20.0f;
+        constexpr float hud_small_size = 13.0f;
+        constexpr float hud_hp_size = 12.0f;
+        constexpr float hud_combo_size = 18.0f;
+        constexpr float notice_size = 15.0f;
+        //HUD 面板边框与底槽
+        constexpr Color color_panel_line{ 90, 200, 255, 70 };
+        constexpr Color color_bar_back{ 34, 18, 26, 210 };
+        constexpr Color color_bar_line{ 150, 170, 190, 110 };
 
         //圆周率
         constexpr float pi = numbers::pi_v<float>;
@@ -689,15 +693,21 @@ void Renderer::draw_edge_alert(void) const
 
         const float thickness = setting::edge_alert_thickness;
 
-        //四边各画一条警示带（强度由玩家距边界的余量决定）
+        //四边各画一条向内侧渐隐的警示带（强度由玩家距边界的余量决定）
+        const Color clear{ color_edge_alert.r, color_edge_alert.g, color_edge_alert.b, 0 };
+
         if (lv_left > 0.02f)
-                render_ctx::ui_rect(0.0f, 0.0f, thickness * lv_left, h, tone_of(lv_left));
+                render_ctx::ui_rect_gradient_h(0.0f, 0.0f, thickness * lv_left, h,
+                        tone_of(lv_left), clear);
         if (lv_right > 0.02f)
-                render_ctx::ui_rect(w - thickness * lv_right, 0.0f, thickness * lv_right, h, tone_of(lv_right));
+                render_ctx::ui_rect_gradient_h(w - thickness * lv_right, 0.0f, thickness * lv_right, h,
+                        clear, tone_of(lv_right));
         if (lv_top > 0.02f)
-                render_ctx::ui_rect(0.0f, 0.0f, w, thickness * lv_top, tone_of(lv_top));
+                render_ctx::ui_rect_gradient_v(0.0f, 0.0f, w, thickness * lv_top,
+                        tone_of(lv_top), clear);
         if (lv_bottom > 0.02f)
-                render_ctx::ui_rect(0.0f, h - thickness * lv_bottom, w, thickness * lv_bottom, tone_of(lv_bottom));
+                render_ctx::ui_rect_gradient_v(0.0f, h - thickness * lv_bottom, w, thickness * lv_bottom,
+                        clear, tone_of(lv_bottom));
 }
 
 //绘制 HUD 面板
@@ -708,52 +718,65 @@ void Renderer::draw_hud_panels(void) const
 
         //---------- 左上信息面板 ----------
         constexpr float panel_w = 236.0f;
-        constexpr float panel_h = 132.0f;
-        const float panel_x = hud_margin - 8.0f;
-        const float panel_y = 8.0f;
+        constexpr float panel_h = 96.0f;
+        const float panel_x = hud_margin;
+        const float panel_y = hud_margin;
 
-        render_ctx::ui_rect(panel_x, panel_y, panel_w, panel_h, color_panel);
-        render_ctx::ui_rect(panel_x, panel_y, 4.0f, panel_h, color_accent);
+        render_ctx::ui_rect_round(panel_x, panel_y, panel_w, panel_h, 8.0f, color_panel);
+        render_ctx::ui_rect_round_line(panel_x, panel_y, panel_w, panel_h, 8.0f, 1.0f, color_panel_line);
+        render_ctx::ui_rect_round(panel_x, panel_y, 3.5f, panel_h, 2.0f, color_accent);
 
         char text[64];
 
         std::snprintf(text, sizeof(text), text::hud_score, view.score);
-        render_ctx::ui_text(text, hud_margin + 4.0f, 16.0f, hud_score_size, color_text);
+        render_ctx::ui_text(text, panel_x + 16.0f, panel_y + 12.0f, hud_score_size, color_text);
 
         std::snprintf(text, sizeof(text), text::hud_wave, view.wave);
-        render_ctx::ui_text(text, hud_margin + 4.0f, 56.0f, hud_small_size, color_text_dim);
-
+        render_ctx::ui_text(text, panel_x + 16.0f, panel_y + 44.0f, hud_small_size, color_text_dim);
         std::snprintf(text, sizeof(text), text::hud_kills, view.kills);
-        render_ctx::ui_text(text, hud_margin + 4.0f, 82.0f, hud_small_size, color_text_dim);
+        render_ctx::ui_text(text, panel_x + 126.0f, panel_y + 44.0f, hud_small_size, color_text_dim);
 
         std::snprintf(text, sizeof(text), text::hud_level, view.level);
-        render_ctx::ui_text(text, hud_margin + 4.0f, 108.0f, hud_small_size, color_text_dim);
+        render_ctx::ui_text(text, panel_x + 16.0f, panel_y + 66.0f, hud_small_size, color_text_dim);
 
-        //连击
+        //连击（面板下方独立一行）
         if (view.combo >= 2)
         {
-                float combo_size = hud_combo_size + static_cast<float>(view.combo) * 0.35f;
-                if (combo_size > hud_combo_size * 1.8f)
-                        combo_size = hud_combo_size * 1.8f;
+                float combo_size = hud_combo_size + static_cast<float>(view.combo) * 0.30f;
+                if (combo_size > hud_combo_size * 1.7f)
+                        combo_size = hud_combo_size * 1.7f;
 
                 std::snprintf(text, sizeof(text), text::hud_combo, view.combo);
-                render_ctx::ui_text(text, hud_margin + 4.0f, 148.0f, combo_size, color_combo);
+                render_ctx::ui_text(text, panel_x + 4.0f, panel_y + panel_h + 8.0f, combo_size, color_combo);
         }
 
-        //---------- 左下生命条 ----------
+        //---------- 左下状态面板（生命 + 经验）----------
         if (view.hero != nullptr)
         {
-                constexpr float bar_width = 260.0f;
-                constexpr float bar_height = 18.0f;
-                const float bar_x = hud_margin;
-                const float bar_y = layout_h - bar_height - hud_margin;
+                constexpr float status_w = 300.0f;
+                constexpr float status_h = 92.0f;
+                const float status_x = hud_margin;
+                const float status_y = layout_h - status_h - hud_margin;
 
+                render_ctx::ui_rect_round(status_x, status_y, status_w, status_h, 8.0f, color_panel);
+                render_ctx::ui_rect_round_line(status_x, status_y, status_w, status_h, 8.0f, 1.0f, color_panel_line);
+
+                //生命标签
+                std::snprintf(text, sizeof(text), text::hud_hp, view.hero->hp, view.hero->max_hp);
+                render_ctx::ui_text(text, status_x + 14.0f, status_y + 10.0f, hud_hp_size, color_text);
+
+                //生命条
+                constexpr float bar_x = 14.0f;
+                constexpr float bar_y = 30.0f;
+                constexpr float bar_width = 272.0f;
+                constexpr float bar_height = 14.0f;
                 const float ratio = (view.hero->max_hp > 0)
                         ? static_cast<float>(view.hero->hp) / static_cast<float>(view.hero->max_hp)
                         : 0.0f;
                 const float clamped = std::clamp(ratio, 0.0f, 1.0f);
 
-                render_ctx::ui_rect(bar_x, bar_y, bar_width, bar_height, color_hp_back);
+                render_ctx::ui_rect_round(status_x + bar_x, status_y + bar_y,
+                        bar_width, bar_height, 7.0f, color_bar_back);
 
                 const Color front{
                         static_cast<unsigned char>(color_hp_low.r + (color_hp_high.r - color_hp_low.r) * clamped),
@@ -761,38 +784,33 @@ void Renderer::draw_hud_panels(void) const
                         static_cast<unsigned char>(color_hp_low.b + (color_hp_high.b - color_hp_low.b) * clamped),
                         255 };
                 if (clamped > 0.0f)
-                        render_ctx::ui_rect(bar_x, bar_y, bar_width * clamped, bar_height, front);
+                        render_ctx::ui_rect_round(status_x + bar_x, status_y + bar_y,
+                                bar_width * clamped, bar_height, 7.0f, front);
 
                 //刻度
                 for (int i = 1; i <= 3; ++i)
-                        render_ctx::ui_rect(bar_x + bar_width * (0.25f * static_cast<float>(i)) - 1.0f,
-                                bar_y + 2.0f, 2.0f, bar_height - 4.0f, Color{ 0, 0, 0, 120 });
+                        render_ctx::ui_rect(status_x + bar_x + bar_width * (0.25f * static_cast<float>(i)) - 1.0f,
+                                status_y + bar_y + 2.0f, 2.0f, bar_height - 4.0f, Color{ 0, 0, 0, 110 });
 
-                render_ctx::ui_rect_line(bar_x, bar_y, bar_width, bar_height, 1.5f, color_text_dim);
+                render_ctx::ui_rect_round_line(status_x + bar_x, status_y + bar_y,
+                        bar_width, bar_height, 7.0f, 1.0f, color_bar_line);
 
-                std::snprintf(text, sizeof(text), text::hud_hp, view.hero->hp, view.hero->max_hp);
-                render_ctx::ui_text(text, bar_x, bar_y - 26.0f, hud_hp_size, color_text);
-        }
-
-        //---------- 左下经验条 ----------
-        {
-                constexpr float xp_width = 260.0f;
-                constexpr float xp_height = 8.0f;
-                const float xp_x = hud_margin;
-                const float xp_y = layout_h - 84.0f;
+                //经验标签与细条
+                std::snprintf(text, sizeof(text), text::hud_xp, view.xp, view.xp_need);
+                render_ctx::ui_text(text, status_x + 14.0f, status_y + 54.0f, hud_hp_size, color_text_dim);
 
                 const float xp_ratio = (view.xp_need > 0)
                         ? static_cast<float>(view.xp) / static_cast<float>(view.xp_need)
                         : 0.0f;
-                const float clamped = std::clamp(xp_ratio, 0.0f, 1.0f);
+                const float xp_clamped = std::clamp(xp_ratio, 0.0f, 1.0f);
 
-                render_ctx::ui_rect(xp_x, xp_y, xp_width, xp_height, color_hp_back);
-                if (clamped > 0.0f)
-                        render_ctx::ui_rect(xp_x, xp_y, xp_width * clamped, xp_height, color_xp);
-                render_ctx::ui_rect_line(xp_x, xp_y, xp_width, xp_height, 1.0f, color_text_dim);
-
-                std::snprintf(text, sizeof(text), text::hud_xp, view.xp, view.xp_need);
-                render_ctx::ui_text(text, xp_x + xp_width, xp_y - 24.0f, hud_hp_size, color_text_dim, 2);
+                render_ctx::ui_rect_round(status_x + bar_x, status_y + 74.0f,
+                        bar_width, 7.0f, 3.5f, color_bar_back);
+                if (xp_clamped > 0.0f)
+                        render_ctx::ui_rect_round(status_x + bar_x, status_y + 74.0f,
+                                bar_width * xp_clamped, 7.0f, 3.5f, color_xp);
+                render_ctx::ui_rect_round_line(status_x + bar_x, status_y + 74.0f,
+                        bar_width, 7.0f, 3.5f, 1.0f, color_bar_line);
         }
 
         //---------- 顶部首领血条 ----------
@@ -800,30 +818,30 @@ void Renderer::draw_hud_panels(void) const
         {
                 const enemy& boss = *view.boss;
 
-                constexpr float boss_bar_w = 560.0f;
-                constexpr float boss_bar_h = 20.0f;
+                constexpr float boss_bar_w = 520.0f;
+                constexpr float boss_bar_h = 16.0f;
                 const float bar_x = (view::layout_width() - boss_bar_w) * 0.5f;
-                const float bar_y = 44.0f;
+                const float bar_y = 42.0f;
 
                 const float ratio = (boss.max_hp > 0)
                         ? static_cast<float>(boss.hp) / static_cast<float>(boss.max_hp)
                         : 0.0f;
                 const float clamped = std::clamp(ratio, 0.0f, 1.0f);
 
-                render_ctx::ui_rect(bar_x, bar_y, boss_bar_w, boss_bar_h, color_boss_hp_back);
+                render_ctx::ui_rect_round(bar_x, bar_y, boss_bar_w, boss_bar_h, 8.0f, color_boss_hp_back);
                 if (clamped > 0.0f)
-                        render_ctx::ui_rect(bar_x, bar_y, boss_bar_w * clamped, boss_bar_h, color_boss_hp);
+                        render_ctx::ui_rect_round(bar_x, bar_y, boss_bar_w * clamped, boss_bar_h, 8.0f, color_boss_hp);
 
                 for (int i = 1; i < setting::boss_phase_count; ++i)
                         render_ctx::ui_rect(bar_x + boss_bar_w * (static_cast<float>(i)
                                 / static_cast<float>(setting::boss_phase_count)) - 1.0f,
-                                bar_y + 2.0f, 2.0f, boss_bar_h - 4.0f, Color{ 0, 0, 0, 140 });
+                                bar_y + 2.0f, 2.0f, boss_bar_h - 4.0f, Color{ 0, 0, 0, 130 });
 
-                render_ctx::ui_rect_line(bar_x, bar_y, boss_bar_w, boss_bar_h, 2.0f, color_boss_edge);
+                render_ctx::ui_rect_round_line(bar_x, bar_y, boss_bar_w, boss_bar_h, 8.0f, 1.5f, color_boss_edge);
 
                 const float center_x = view::layout_width() * 0.5f;
                 std::snprintf(text, sizeof(text), text::hud_boss_phase, boss.phase + 1);
-                render_ctx::ui_text(text, center_x, bar_y - 24.0f, hud_hp_size, color_boss_edge, 1);
+                render_ctx::ui_text(text, center_x, bar_y - 22.0f, hud_hp_size, color_boss_edge, 1);
                 render_ctx::ui_text(text::hud_boss, center_x, bar_y + boss_bar_h + 6.0f, hud_small_size, color_text, 1);
         }
 
@@ -844,19 +862,25 @@ void Renderer::draw_minimap(void) const
         const float x = view::layout_width() - w - setting::minimap_margin;
         const float y = view::layout_height() - h - setting::minimap_margin;
 
-        render_ctx::ui_rect(x, y, w, h, color_minimap_back);
-        render_ctx::ui_rect_line(x, y, w, h, 1.5f, color_minimap_edge);
+        //底板与边框（圆角）
+        render_ctx::ui_rect_round(x, y, w, h, 8.0f, color_minimap_back);
+        render_ctx::ui_rect_round_line(x, y, w, h, 8.0f, 1.2f, color_minimap_edge);
 
-        const float sx = w / (setting::map_half_width * 2.0f);
-        const float sy = h / (setting::map_half_height * 2.0f);
+        //内区（留 5 单位内边距）
+        constexpr float inset = 5.0f;
+        const float inner_w = w - inset * 2.0f;
+        const float inner_h = h - inset * 2.0f;
+
+        const float sx = inner_w / (setting::map_half_width * 2.0f);
+        const float sy = inner_h / (setting::map_half_height * 2.0f);
 
         auto to_map = [&](const vec2& point) -> Vector2
         {
-                return Vector2{ x + (point.x + setting::map_half_width) * sx,
-                        y + (point.y + setting::map_half_height) * sy };
+                return Vector2{ x + inset + (point.x + setting::map_half_width) * sx,
+                        y + inset + (point.y + setting::map_half_height) * sy };
         };
 
-        //敌人标记
+        //敌人标记：圆点，首领与精英更大
         for (enemy& foe : view.enemies)
         {
                 if (!foe.valid())
@@ -864,17 +888,17 @@ void Renderer::draw_minimap(void) const
 
                 const Vector2 point = to_map(foe.pos);
 
-                float size = setting::minimap_blip_size;
+                float radius = setting::minimap_blip_size;
                 Color tone = color_minimap_foe;
 
                 if (foe.kind == enemy_kind::boss)
                 {
-                        size *= 2.6f;
+                        radius *= 2.6f;
                         tone = color_boss_core;
                 }
                 else if (foe.kind == enemy_kind::elite)
                 {
-                        size *= 1.8f;
+                        radius *= 1.8f;
                         tone = color_elite_core;
                 }
                 else if (foe.kind == enemy_kind::ranged)
@@ -882,12 +906,13 @@ void Renderer::draw_minimap(void) const
                 else if (foe.kind == enemy_kind::bomber)
                         tone = color_bomber_core;
 
-                render_ctx::ui_rect(point.x - size, point.y - size, size * 2.0f, size * 2.0f, tone);
+                render_ctx::ui_circle(point.x, point.y, radius, tone);
         }
 
-        //玩家标记
+        //玩家标记：亮白圆点 + 外圈
         const Vector2 self = to_map(view.hero->pos);
-        render_ctx::ui_rect(self.x - 3.0f, self.y - 3.0f, 6.0f, 6.0f, color_text);
+        render_ctx::ui_circle(self.x, self.y, 3.2f, color_text);
+        render_ctx::ui_circle(self.x, self.y, 4.6f, Color{ color_text.r, color_text.g, color_text.b, 70 });
 }
 
 //绘制滚动提示
@@ -898,19 +923,37 @@ void Renderer::draw_notices(void) const
                 return;
 
         const float right_x = view::layout_width() - hud_margin;
-        float y = 52.0f;
+        float y = 72.0f;
 
         for (const Hud_Notice::notice& item : *view.notices)
         {
-                Color tone = color_text;
+                //淡出系数（最后 0.6 秒线性淡出）
+                float fade = 1.0f;
                 if (item.life < 0.6f)
+                        fade = std::clamp(item.life / 0.6f, 0.0f, 1.0f);
+
+                const float text_width = render_ctx::ui_text_width(item.text.c_str(), notice_size);
+                const float pill_w = text_width + 20.0f;
+                const float pill_h = 24.0f;
+                const float pill_x = right_x - pill_w;
+
+                //提示胶囊底
+                render_ctx::ui_rect_round(pill_x, y, pill_w, pill_h, 12.0f,
+                        Color{ 8, 12, 22, static_cast<unsigned char>(130.0f * fade) });
+                render_ctx::ui_rect_round_line(pill_x, y, pill_w, pill_h, 12.0f, 1.0f,
+                        Color{ color_minimap_edge.r, color_minimap_edge.g, color_minimap_edge.b,
+                                static_cast<unsigned char>(90.0f * fade) });
+
+                //文字（淡出时整体降亮度）
+                Color tone = color_text;
+                if (fade < 1.0f)
                 {
-                        const unsigned char level = static_cast<unsigned char>(255.0f * (item.life / 0.6f));
+                        const unsigned char level = static_cast<unsigned char>(255.0f * fade);
                         tone = Color{ level, level, level, 255 };
                 }
 
-                render_ctx::ui_text(item.text.c_str(), right_x, y, notice_size, tone, 2);
-                y += notice_size + 6.0f;
+                render_ctx::ui_text(item.text.c_str(), pill_x + 10.0f, y + 3.0f, notice_size, tone);
+                y += pill_h + 6.0f;
         }
 }
 

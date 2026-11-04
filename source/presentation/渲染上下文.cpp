@@ -1,5 +1,6 @@
 ﻿#include "渲染上下文.h"
 #include "../foundation/设置数据.h"
+#include "../foundation/界面文案.h"
 
 //Vulkan / SDL3 只在本实现文件内出现
 #include <SDL3/SDL.h>
@@ -76,30 +77,104 @@ namespace
                 return candidates;
         }
 
-        //加载中文字体（失败时界面仍可运行，中文可能显示为方块）
+        //小字号字体（界面控件与 HUD 常规文字；全中文）
+        ImFont* g_font_small = nullptr;
+        //大字号字体（标题 / 菜单主标题；按文案全集做子集，避免全中文大字图集过大）
+        ImFont* g_font_large = nullptr;
+        //大字号字体的码点范围（须存活到图集构建完成）
+        ImVector<ImWchar> g_large_ranges;
+
+        //把 UTF-8 字符串中的码点加入字形范围
+        void add_utf8_codepoints(ImFontGlyphRangesBuilder& builder, const char* text)
+        {
+                const unsigned char* cursor = reinterpret_cast<const unsigned char*>(text);
+                while (*cursor != 0)
+                {
+                        unsigned int codepoint = 0;
+                        if (*cursor < 0x80)
+                        {
+                                codepoint = *cursor++;
+                        }
+                        else if ((*cursor & 0xE0) == 0xC0 && cursor[1] != 0)
+                        {
+                                codepoint = ((*cursor & 0x1Fu) << 6) | (cursor[1] & 0x3Fu);
+                                cursor += 2;
+                        }
+                        else if ((*cursor & 0xF0) == 0xE0 && cursor[1] != 0 && cursor[2] != 0)
+                        {
+                                codepoint = ((*cursor & 0x0Fu) << 12)
+                                        | ((cursor[1] & 0x3Fu) << 6) | (cursor[2] & 0x3Fu);
+                                cursor += 3;
+                        }
+                        else if ((*cursor & 0xF8) == 0xF0 && cursor[1] != 0 && cursor[2] != 0
+                                && cursor[3] != 0)
+                        {
+                                codepoint = ((*cursor & 0x07u) << 18)
+                                        | ((cursor[1] & 0x3Fu) << 12)
+                                        | ((cursor[2] & 0x3Fu) << 6) | (cursor[3] & 0x3Fu);
+                                cursor += 4;
+                        }
+                        else
+                                break;
+
+                        builder.AddChar(static_cast<ImWchar>(codepoint));
+                }
+        }
+
+        //加载中文字体（小字号全中文 + 大字号标题子集；失败时回退默认字体）
         bool load_chinese_font(void)
         {
                 ImGuiIO& io = ImGui::GetIO();
 
-                //覆盖中文全范围与界面符号
-                ImFontGlyphRangesBuilder builder;
-                builder.AddRanges(io.Fonts->GetGlyphRangesChineseFull());
-                builder.AddChar(0x266A);   //♪
-                builder.AddChar(0x2022);   //•
-                builder.AddChar(0x2026);   //…
-                builder.AddChar(0x2713);   //✓
-                ImVector<ImWchar> ranges;
-                builder.BuildRanges(&ranges);
+                //小字号：中文全范围 + 界面符号
+                ImFontGlyphRangesBuilder full_builder;
+                full_builder.AddRanges(io.Fonts->GetGlyphRangesChineseFull());
+                full_builder.AddChar(0x266A);   //♪
+                full_builder.AddChar(0x2022);   //•
+                full_builder.AddChar(0x2026);   //…
+                full_builder.AddChar(0x2713);   //✓
+                ImVector<ImWchar> full_ranges;
+                full_builder.BuildRanges(&full_ranges);
 
                 for (const std::string& path : font_candidates())
                 {
                         std::error_code error;
                         if (!std::filesystem::is_regular_file(std::filesystem::path(path), error))
                                 continue;
-                        if (io.Fonts->AddFontFromFileTTF(path.c_str(), 19.0f, nullptr, ranges.Data) != nullptr)
-                                return true;
+                        g_font_small = io.Fonts->AddFontFromFileTTF(path.c_str(), 22.0f, nullptr,
+                                full_ranges.Data);
+                        if (g_font_small != nullptr)
+                                break;
                 }
-                return false;
+
+                //小字号全部失败：回退内置字体
+                if (g_font_small == nullptr)
+                        g_font_small = io.Fonts->AddFontDefault();
+
+                //大字号：只收录文案全集里实际出现的码点（标题专用，图集可控）
+                ImFontGlyphRangesBuilder large_builder;
+                large_builder.AddRanges(io.Fonts->GetGlyphRangesDefault());
+                for (const char* item : text::all_texts)
+                        add_utf8_codepoints(large_builder, item);
+                large_builder.BuildRanges(&g_large_ranges);
+
+                for (const std::string& path : font_candidates())
+                {
+                        std::error_code error;
+                        if (!std::filesystem::is_regular_file(std::filesystem::path(path), error))
+                                continue;
+                        g_font_large = io.Fonts->AddFontFromFileTTF(path.c_str(), 64.0f, nullptr,
+                                g_large_ranges.Data);
+                        if (g_font_large != nullptr)
+                                break;
+                }
+
+                //大字号失败时退回小字号（标题会略小，但不会缺字）
+                if (g_font_large == nullptr)
+                        g_font_large = g_font_small;
+
+                io.FontDefault = g_font_small;
+                return g_font_small != nullptr;
         }
 
         //应用深蓝主题（与游玩画面基调一致）
@@ -215,7 +290,15 @@ namespace
                 }
         }
 
-        //按显示器可用范围估算初始窗口尺寸
+        //按目标像素高度选择字体（大字号标题用大字图集，其余用小字图集）
+        ImFont* font_for_pixel_size(float pixel_size)
+        {
+                if (pixel_size >= 42.0f && g_font_large != nullptr)
+                        return g_font_large;
+                if (g_font_small != nullptr)
+                        return g_font_small;
+                return ImGui::GetFont();
+        }
         void initial_window_size(uint32_t& out_width, uint32_t& out_height)
         {
                 out_width = 1280;
@@ -786,10 +869,25 @@ engine::Material_Handle render_ctx::material_get(const Color& color, bool additi
         data.blend = additive ? engine::Blend_Mode::Additive
                 : (adjusted.a < 255 ? engine::Blend_Mode::Alpha : engine::Blend_Mode::Opaque);
         data.tint_override = true;
-        data.tint[0] = rgba[0];
-        data.tint[1] = rgba[1];
-        data.tint[2] = rgba[2];
-        data.tint[3] = rgba[3];
+        if (additive)
+        {
+                /*
+                加法混合档只累加 RGB、忽略源 alpha：
+                若把淡出值留在 alpha 通道，RGB 仍是满亮度，光晕/光环会变成实心白斑。
+                故这里把 alpha 预乘进 RGB，并把 tint alpha 固定为 1。
+                */
+                data.tint[0] = rgba[0] * rgba[3];
+                data.tint[1] = rgba[1] * rgba[3];
+                data.tint[2] = rgba[2] * rgba[3];
+                data.tint[3] = 1.0f;
+        }
+        else
+        {
+                data.tint[0] = rgba[0];
+                data.tint[1] = rgba[1];
+                data.tint[2] = rgba[2];
+                data.tint[3] = rgba[3];
+        }
         data.emissive = emissive;
         data.depth_write = depth_write;
         data.double_sided = double_sided;
@@ -910,7 +1008,7 @@ float render_ctx::ui_text_width(const char* text, float design_size)
                 return 0.0f;
 
         const float scale_factor = scale();
-        ImFont* font = ImGui::GetFont();
+        ImFont* font = font_for_pixel_size(design_size * scale_factor);
         const ImVec2 size = font->CalcTextSizeA(design_size * scale_factor,
                 std::numeric_limits<float>::max(), 0.0f, text);
         return size.x / scale_factor;
@@ -935,7 +1033,8 @@ void render_ctx::ui_text(const char* text, float design_x, float design_y, float
         const ImVec2 position{ (design_x + offset) * scale_factor, design_y * scale_factor };
         const ImU32 packed = IM_COL32(color.r, color.g, color.b, color.a);
 
-        ImGui::GetBackgroundDrawList()->AddText(ImGui::GetFont(), design_size * scale_factor,
+        ImFont* font = font_for_pixel_size(design_size * scale_factor);
+        ImGui::GetBackgroundDrawList()->AddText(font, design_size * scale_factor,
                 position, packed, text);
 }
 
@@ -948,14 +1047,58 @@ void render_ctx::ui_rect(float x, float y, float width, float height, const Colo
                 IM_COL32(color.r, color.g, color.b, color.a));
 }
 
-void render_ctx::ui_rect_line(float x, float y, float width, float height, float thickness,
+void render_ctx::ui_rect_round(float x, float y, float width, float height, float rounding,
         const Color& color)
 {
         const float scale_factor = scale();
         const ImVec2 minimum{ x * scale_factor, y * scale_factor };
         const ImVec2 maximum{ (x + width) * scale_factor, (y + height) * scale_factor };
+        ImGui::GetBackgroundDrawList()->AddRectFilled(minimum, maximum,
+                IM_COL32(color.r, color.g, color.b, color.a), rounding * scale_factor);
+}
+
+void render_ctx::ui_rect_round_line(float x, float y, float width, float height, float rounding,
+        float thickness, const Color& color)
+{
+        const float scale_factor = scale();
+        const ImVec2 minimum{ x * scale_factor, y * scale_factor };
+        const ImVec2 maximum{ (x + width) * scale_factor, (y + height) * scale_factor };
         ImGui::GetBackgroundDrawList()->AddRect(minimum, maximum,
-                IM_COL32(color.r, color.g, color.b, color.a),
-                0.0f, 0, thickness * scale_factor);
+                IM_COL32(color.r, color.g, color.b, color.a), rounding * scale_factor, 0,
+                thickness * scale_factor);
+}
+
+void render_ctx::ui_circle(float center_x, float center_y, float radius, const Color& color)
+{
+        const float scale_factor = scale();
+        const ImVec2 center{ center_x * scale_factor, center_y * scale_factor };
+        ImGui::GetBackgroundDrawList()->AddCircleFilled(center, radius * scale_factor,
+                IM_COL32(color.r, color.g, color.b, color.a), 16);
+}
+
+void render_ctx::ui_rect_gradient_h(float x, float y, float width, float height,
+        const Color& left, const Color& right)
+{
+        const float scale_factor = scale();
+        const ImVec2 minimum{ x * scale_factor, y * scale_factor };
+        const ImVec2 maximum{ (x + width) * scale_factor, (y + height) * scale_factor };
+        ImGui::GetBackgroundDrawList()->AddRectFilledMultiColor(minimum, maximum,
+                IM_COL32(left.r, left.g, left.b, left.a),
+                IM_COL32(right.r, right.g, right.b, right.a),
+                IM_COL32(right.r, right.g, right.b, right.a),
+                IM_COL32(left.r, left.g, left.b, left.a));
+}
+
+void render_ctx::ui_rect_gradient_v(float x, float y, float width, float height,
+        const Color& top, const Color& bottom)
+{
+        const float scale_factor = scale();
+        const ImVec2 minimum{ x * scale_factor, y * scale_factor };
+        const ImVec2 maximum{ (x + width) * scale_factor, (y + height) * scale_factor };
+        ImGui::GetBackgroundDrawList()->AddRectFilledMultiColor(minimum, maximum,
+                IM_COL32(top.r, top.g, top.b, top.a),
+                IM_COL32(top.r, top.g, top.b, top.a),
+                IM_COL32(bottom.r, bottom.g, bottom.b, bottom.a),
+                IM_COL32(bottom.r, bottom.g, bottom.b, bottom.a));
 }
 

@@ -14,8 +14,10 @@
 坐标系映射：游戏世界 (x, y) → 3D (x, 0, y)，地面平面为 y=0，3D 的 y 轴为高度
 */
 
-//SDL3 仅用于查询显示器可用范围（窗口设置对话框的口径）
+//SDL3 仅用于查询显示器可用范围与窗口摆放（窗口设置对话框的口径）
 #include <SDL3/SDL.h>
+//渲染层 UI 通道（取渲染层自建的 SDL 窗口，用于居中与夹取）
+#include "Engine/EngineSystem/src/core/Renderer/src/render/Renderer/渲染器_UI通道.h"
 
 using namespace Stardust_Barrage;
 
@@ -144,6 +146,54 @@ namespace
                 if (out_height < static_cast<uint32_t>(setting::window_min_height))
                         out_height = static_cast<uint32_t>(setting::window_min_height);
         }
+
+        //取渲染层自建的 SDL 窗口（未初始化或通道无效时返回空）
+        SDL_Window* game_window(void)
+        {
+                if (renderer == nullptr)
+                        return nullptr;
+                engine::Ui_Channel_Context* channel = renderer->ui_channel();
+                if (channel == nullptr || !channel->valid())
+                        return nullptr;
+                return channel->info_get().window;
+        }
+
+        //把窗口客户区尺寸夹进显示器可用范围，并把窗口整体摆到中央
+        void clamp_and_center_window(uint32_t& want_width, uint32_t& want_height)
+        {
+                SDL_Window* window = game_window();
+                if (window == nullptr)
+                        return;
+
+                SDL_DisplayID display = SDL_GetDisplayForWindow(window);
+                SDL_Rect usable{};
+                if (!SDL_GetDisplayUsableBounds(display, &usable))
+                        return;
+
+                //预留边框余量：尺寸上限取可用范围减 32 像素
+                const int max_w = usable.w - 32;
+                const int max_h = usable.h - 32;
+                if (max_w > 0 && static_cast<int>(want_width) > max_w)
+                        want_width = static_cast<uint32_t>(max_w);
+                if (max_h > 0 && static_cast<int>(want_height) > max_h)
+                        want_height = static_cast<uint32_t>(max_h);
+
+                //按客户区尺寸 + 边框计算外框尺寸，再整体居中
+                int top = 0, left = 0, bottom = 0, right = 0;
+                SDL_GetWindowBordersSize(window, &top, &left, &bottom, &right);
+
+                const int outer_w = static_cast<int>(want_width) + left + right;
+                const int outer_h = static_cast<int>(want_height) + top + bottom;
+
+                int position_x = usable.x + (usable.w - outer_w) / 2;
+                int position_y = usable.y + (usable.h - outer_h) / 2;
+                if (position_x < usable.x)
+                        position_x = usable.x;
+                if (position_y < usable.y)
+                        position_y = usable.y;
+
+                SDL_SetWindowPosition(window, position_x, position_y);
+        }
 }
 
 void view::bind_renderer(engine::Renderer* target)
@@ -210,7 +260,10 @@ void view::apply_window(void)
                         want_h = static_cast<uint32_t>(entry.height);
                 }
 
+                //夹进显示器可用范围并居中（避免窗口底部/右侧超出屏幕导致界面被裁）
+                clamp_and_center_window(want_w, want_h);
                 renderer->window_size_set(want_w, want_h);
+                clamp_and_center_window(want_w, want_h);
         }
 
         //立即读回实际尺寸并同步相机

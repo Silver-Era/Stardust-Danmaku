@@ -131,9 +131,23 @@ namespace Stardust_Barrage::render_ctx
                 const Color& color, int align = 0);
         //填充矩形（设计单位）
         void ui_rect(float x, float y, float width, float height, const Color& color);
+        //圆角填充矩形（设计单位）
+        void ui_rect_round(float x, float y, float width, float height, float rounding,
+                const Color& color);
         //描边矩形（设计单位）
         void ui_rect_line(float x, float y, float width, float height, float thickness,
                 const Color& color);
+        //圆角描边矩形（设计单位）
+        void ui_rect_round_line(float x, float y, float width, float height, float rounding,
+                float thickness, const Color& color);
+        //实心圆（设计单位）
+        void ui_circle(float center_x, float center_y, float radius, const Color& color);
+        //水平渐变矩形（左色 → 右色）
+        void ui_rect_gradient_h(float x, float y, float width, float height,
+                const Color& left, const Color& right);
+        //垂直渐变矩形（上色 → 下色）
+        void ui_rect_gradient_v(float x, float y, float width, float height,
+                const Color& top, const Color& bottom);
 }
 
 #endif

@@ -77,22 +77,43 @@ void Screen::draw_menu(int best_score, int best_wave) const
         const float h = view::layout_height();
         const float center_x = w * 0.5f;
 
-        //整屏底色
-        render_ctx::ui_rect(0.0f, 0.0f, w, h, color_back);
+        //整屏底色：上下两段渐变，避免纯色大平面显得空
+        render_ctx::ui_rect_gradient_v(0.0f, 0.0f, w, h * 0.55f,
+                Color{ 10, 14, 26, 255 }, Color{ 12, 14, 24, 255 });
+        render_ctx::ui_rect_gradient_v(0.0f, h * 0.55f, w, h * 0.45f,
+                Color{ 12, 14, 24, 255 }, Color{ 9, 11, 20, 255 });
 
-        //标题与副标题
-        render_ctx::ui_text(text::game_title, center_x, 150.0f, 62.0f, color_title, 1);
-        render_ctx::ui_text(text::game_subtitle, center_x, 226.0f, 24.0f, color_text_dim, 1);
+        //标题（深色阴影 + 主文字）
+        render_ctx::ui_text(text::game_title, center_x + 2.0f, 142.0f, 46.0f,
+                Color{ 6, 8, 14, 220 }, 1);
+        render_ctx::ui_text(text::game_title, center_x, 140.0f, 46.0f, color_title, 1);
+
+        //标题下的强调线
+        render_ctx::ui_rect(center_x - 110.0f, 212.0f, 220.0f, 2.0f,
+                Color{ color_accent.r, color_accent.g, color_accent.b, 140 });
+
+        //副标题
+        render_ctx::ui_text(text::game_subtitle, center_x, 228.0f, 18.0f, color_text_dim, 1);
 
         //生涯记录
         if (best_score > 0 || best_wave > 0)
         {
                 char record[96];
                 std::snprintf(record, sizeof(record), text::menu_best, best_score, best_wave);
-                render_ctx::ui_text(record, center_x, 266.0f, 22.0f, color_accent, 1);
+                render_ctx::ui_text(record, center_x, 260.0f, 15.0f, color_accent, 1);
         }
 
-        //操作说明
+        //操作说明（半透明面板）
+        constexpr float panel_w = 600.0f;
+        constexpr float panel_h = 214.0f;
+        const float panel_x = center_x - panel_w * 0.5f;
+        const float panel_y = 322.0f;
+
+        render_ctx::ui_rect_round(panel_x, panel_y, panel_w, panel_h, 12.0f,
+                Color{ 10, 14, 26, 150 });
+        render_ctx::ui_rect_round_line(panel_x, panel_y, panel_w, panel_h, 12.0f, 1.0f,
+                Color{ color_accent.r, color_accent.g, color_accent.b, 55 });
+
         const char* lines[] = {
                 text::menu_line_move,
                 text::menu_line_fire,
@@ -101,13 +122,13 @@ void Screen::draw_menu(int best_score, int best_wave) const
                 text::menu_line_quit
         };
 
-        constexpr float line_size = 22.0f;
-        float y = 366.0f;
+        constexpr float line_size = 16.0f;
+        float y = panel_y + 24.0f;
 
         for (const char* line : lines)
         {
                 render_ctx::ui_text(line, center_x, y, line_size, color_text, 1);
-                y += line_size + 12.0f;
+                y += 32.0f;
         }
 }
 
@@ -121,12 +142,25 @@ void Screen::draw_over(const result_summary& result) const
         //整屏遮罩
         render_ctx::ui_rect(0.0f, 0.0f, w, h, color_mask);
 
+        //结算面板
+        constexpr float panel_w = 620.0f;
+        constexpr float panel_h = 430.0f;
+        const float panel_x = center_x - panel_w * 0.5f;
+        const float panel_y = (h - panel_h) * 0.5f;
+
+        render_ctx::ui_rect_round(panel_x, panel_y, panel_w, panel_h, 12.0f,
+                Color{ 10, 14, 26, 215 });
+        render_ctx::ui_rect_round_line(panel_x, panel_y, panel_w, panel_h, 12.0f, 1.2f,
+                Color{ color_accent.r, color_accent.g, color_accent.b, 80 });
+
         //标题
-        render_ctx::ui_text(text::over_title, center_x, 108.0f, 56.0f, color_title, 1);
+        render_ctx::ui_text(text::over_title, center_x + 2.0f, panel_y + 26.0f, 34.0f,
+                Color{ 6, 8, 14, 220 }, 1);
+        render_ctx::ui_text(text::over_title, center_x, panel_y + 24.0f, 34.0f, color_title, 1);
 
         //刷新纪录提示
         if (result.new_record)
-                render_ctx::ui_text(text::over_record, center_x, 168.0f, 26.0f, color_record, 1);
+                render_ctx::ui_text(text::over_record, center_x, panel_y + 72.0f, 16.0f, color_record, 1);
 
         //时长格式化为 mm:ss
         int total_seconds = static_cast<int>(result.elapsed + 0.5f);
@@ -147,9 +181,9 @@ void Screen::draw_over(const result_summary& result) const
         std::snprintf(rows[7], sizeof(rows[7]), text::over_max_combo, result.best_combo);
         std::snprintf(rows[8], sizeof(rows[8]), text::over_best, result.best_score);
 
-        constexpr float row_size = 26.0f;
-        constexpr float row_step = 34.0f;
-        float y = 212.0f;
+        constexpr float row_size = 20.0f;
+        constexpr float row_step = 30.0f;
+        float y = panel_y + 112.0f;
 
         for (const auto& row : rows)
         {
@@ -158,7 +192,8 @@ void Screen::draw_over(const result_summary& result) const
         }
 
         //重开与返回说明
-        render_ctx::ui_text(text::over_hint, center_x, y + 16.0f, 20.0f, color_text_dim, 1);
+        render_ctx::ui_text(text::over_hint, center_x, panel_y + panel_h - 34.0f, 14.0f,
+                color_text_dim, 1);
 }
 
 //绘制暂停浮层
@@ -172,8 +207,21 @@ void Screen::draw_pause(void) const
         //整屏压暗
         render_ctx::ui_rect(0.0f, 0.0f, w, h, color_mask);
 
+        //暂停面板
+        constexpr float panel_w = 440.0f;
+        constexpr float panel_h = 190.0f;
+        const float panel_x = center_x - panel_w * 0.5f;
+        const float panel_y = center_y - panel_h * 0.5f;
+
+        render_ctx::ui_rect_round(panel_x, panel_y, panel_w, panel_h, 12.0f,
+                Color{ 10, 14, 26, 220 });
+        render_ctx::ui_rect_round_line(panel_x, panel_y, panel_w, panel_h, 12.0f, 1.2f,
+                Color{ color_accent.r, color_accent.g, color_accent.b, 80 });
+
         //三段纵排
-        render_ctx::ui_text(text::pause_title, center_x, center_y - 46.0f, 52.0f, color_title, 1);
-        render_ctx::ui_text(text::pause_subtitle, center_x, center_y + 24.0f, 24.0f, color_text, 1);
-        render_ctx::ui_text(text::pause_hint, center_x, center_y + 62.0f, 20.0f, color_text_dim, 1);
+        render_ctx::ui_text(text::pause_title, center_x + 2.0f, panel_y + 28.0f, 34.0f,
+                Color{ 6, 8, 14, 220 }, 1);
+        render_ctx::ui_text(text::pause_title, center_x, panel_y + 26.0f, 34.0f, color_title, 1);
+        render_ctx::ui_text(text::pause_subtitle, center_x, panel_y + 86.0f, 16.0f, color_text, 1);
+        render_ctx::ui_text(text::pause_hint, center_x, panel_y + 128.0f, 14.0f, color_text_dim, 1);
 }

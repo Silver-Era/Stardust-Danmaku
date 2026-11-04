@@ -23,10 +23,10 @@ namespace
 
         //卡片尺寸与间距
         constexpr int card_count = 3;
-        constexpr float card_width = 280.0f;
-        constexpr float card_height = 300.0f;
+        constexpr float card_width = 270.0f;
+        constexpr float card_height = 270.0f;
         constexpr float card_gap = 30.0f;
-        constexpr float card_top = 116.0f;
+        constexpr float card_top = 104.0f;
 
         //配色
         const ImVec4 color_dim{ 0.0f, 0.0f, 0.0f, 0.70f };
@@ -98,8 +98,19 @@ int Upgrade_Panel::draw(const Progression_System& prog) const
                 ImGui::SetCursorPosX(card_x * effective_scale);
                 ImGui::PushID(i);
                 ImGui::BeginChild("##卡片", ImVec2(card_width * effective_scale,
-                        card_height * effective_scale), true,
+                        card_height * effective_scale), false,
                         ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoSavedSettings);
+
+                //卡片边框（悬停时提亮加粗）
+                const bool hovered = ImGui::IsWindowHovered();
+                ImDrawList* draw_list = ImGui::GetWindowDrawList();
+                const ImVec2 card_min = ImGui::GetWindowPos();
+                const ImVec2 card_max{ card_min.x + card_width * effective_scale,
+                        card_min.y + card_height * effective_scale };
+                draw_list->AddRect(card_min, card_max,
+                        hovered ? ImGui::GetColorU32(ImVec4(0.59f, 0.90f, 1.00f, 1.00f))
+                                : ImGui::GetColorU32(ImVec4(0.35f, 0.59f, 0.78f, 1.00f)),
+                        8.0f * effective_scale, 0, (hovered ? 3.0f : 1.5f) * effective_scale);
 
                 ImGui::PushStyleColor(ImGuiCol_Text, color_name);
                 ImGui::SetCursorPosY(40.0f * effective_scale);
@@ -109,14 +120,13 @@ int Upgrade_Panel::draw(const Progression_System& prog) const
                 ImGui::PopStyleColor();
 
                 ImGui::PushStyleColor(ImGuiCol_Text, color_desc);
-                ImGui::SetCursorPosY(104.0f * effective_scale);
+                ImGui::SetCursorPosY(94.0f * effective_scale);
                 ImGui::PushTextWrapPos(card_width * effective_scale - 16.0f);
                 ImGui::TextWrapped("%s", card->desc);
                 ImGui::PopTextWrapPos();
                 ImGui::PopStyleColor();
 
-                //悬停高亮 + 点击选择（边框颜色由 ImGui 默认的 hovered 状态给出）
-                const bool hovered = ImGui::IsWindowHovered();
+                //点击选择
                 if (hovered && ImGui::IsMouseClicked(0))
                         chosen = i;
 

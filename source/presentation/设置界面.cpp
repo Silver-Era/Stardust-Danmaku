@@ -128,6 +128,10 @@ settings_action Settings_Panel::draw(void)
         ImGui::SetNextWindowSize(ImVec2(panel_width * scale_factor, panel_height * scale_factor));
 
         ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.06f, 0.09f, 0.16f, 0.98f));
+        //控件内边距与间距随缩放同步，避免大字号下控件显得拥挤
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(12.0f * scale_factor, 10.0f * scale_factor));
+        ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(8.0f * scale_factor, 4.0f * scale_factor));
+        ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(8.0f * scale_factor, 5.0f * scale_factor));
         ImGui::Begin("##设置面板", nullptr,
                 ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings
                 | ImGuiWindowFlags_NoFocusOnAppearing);
@@ -143,8 +147,10 @@ settings_action Settings_Panel::draw(void)
         config::settings draft = before;
         settings_action action = settings_action::none;
 
-        //三列布局
-        ImGui::Columns(3, "##设置列", true);
+        //三列表格（表格式布局让三列都从顶部开始排列，而不是像 Columns 那样逐列向下续排）
+        ImGui::BeginTable("##设置列", 3,
+                ImGuiTableFlags_SizingStretchSame | ImGuiTableFlags_NoSavedSettings);
+        ImGui::TableNextColumn();
 
         auto group_header = [](const char* label)
         {
@@ -194,7 +200,7 @@ settings_action Settings_Panel::draw(void)
                 static_cast<float>(config::fps_limit_max), "%.0f");
         draft.render.fps_limit = static_cast<int>(fps_value + 0.5f);
 
-        ImGui::NextColumn();
+        ImGui::TableNextColumn();
 
         //----- 第二列：战斗 / 成长 -----
         group_header(text::settings_group_combat);
@@ -244,7 +250,7 @@ settings_action Settings_Panel::draw(void)
                 static_cast<float>(config::boss_wave_interval_max), "%.0f");
         draft.progression.boss_wave_interval = static_cast<int>(boss_interval_value + 0.5f);
 
-        ImGui::NextColumn();
+        ImGui::TableNextColumn();
 
         //----- 第三列：渲染 -----
         group_header(text::settings_group_render);
@@ -261,7 +267,7 @@ settings_action Settings_Panel::draw(void)
         ImGui::Combo(text::settings_model_detail, &draft.render.model_detail,
                 detail_items, IM_ARRAYSIZE(detail_items));
 
-        ImGui::Columns(1);
+        ImGui::EndTable();
 
         ImGui::Spacing();
         ImGui::Separator();
@@ -288,6 +294,7 @@ settings_action Settings_Panel::draw(void)
         ImGui::PopStyleColor();
 
         ImGui::End();
+        ImGui::PopStyleVar(3);
         ImGui::PopStyleColor();
 
         //---------- 差异落库 ----------
@@ -304,4 +311,5 @@ settings_action Settings_Panel::draw(void)
 
         return action;
 }
+
 

@@ -468,6 +468,9 @@ void Effects::draw_damage_text(void) const
 
                 char text[32];
                 std::snprintf(text, sizeof(text), "%d", d.value);
+                //先画一层深色阴影，再叠主文字，避免亮色数字在亮背景上发虚
+                render_ctx::ui_text(text, design_x + 1.5f, design_y + 1.5f, size,
+                        Color{ 10, 12, 18, static_cast<unsigned char>(200.0f * k) }, 1);
                 render_ctx::ui_text(text, design_x, design_y, size, tone, 1);
         }
 }
