@@ -29,6 +29,8 @@ namespace
         constexpr int ring_cap = 64;
         //同时存在的枪口迸发上限（射击间隔远大于其寿命，正常只会有一两个）
         constexpr int muzzle_cap = 32;
+        //同时存在的命中冲击闪光上限
+        constexpr int impact_cap = 64;
         //同时存在的伤害数字上限
         constexpr int damage_text_cap = 96;
         //伤害数字寿命（秒）与上浮高度（世界单位）
@@ -116,6 +118,7 @@ Effects::Effects(engine::Event_Broker& broker)
         particle_list.reserve(particle_cap);
         ring_list.reserve(ring_cap);
         muzzle_list.reserve(muzzle_cap);
+        impact_list.reserve(impact_cap);
         damage_list.reserve(damage_text_cap);
         star_list.reserve(star_count);
 
@@ -161,6 +164,11 @@ void Effects::advance(float dt)
                 m.life -= dt;
         erase_if(muzzle_list, [](const muzzle& m) { return m.life <= 0.0f; });
 
+        //命中冲击闪光
+        for (impact& item : impact_list)
+                item.life -= dt;
+        erase_if(impact_list, [](const impact& item) { return item.life <= 0.0f; });
+
         //伤害数字
         for (damage_text& d : damage_list)
                 d.life -= dt;
@@ -198,6 +206,7 @@ void Effects::reset(void)
         particle_list.clear();
         ring_list.clear();
         muzzle_list.clear();
+        impact_list.clear();
         damage_list.clear();
         shake_strength = 0.0f;
         shake_clock = 0.0f;
@@ -271,15 +280,17 @@ void Effects::draw_glow(std::span<projectile> list) const
         //弹体离地高度
         const float shot_y = setting::projectile_render_height;
 
-        //按归属分两批收集光晕与拖尾
+        //按归属分两批收集光晕；拖尾按"近段 / 远段"再分两档（各自一次实例化）
         std::vector<float> glow_player;
         std::vector<float> glow_enemy;
-        std::vector<float> trail_player;
-        std::vector<float> trail_enemy;
+        std::array<std::vector<float>, 2> trail_player;
+        std::array<std::vector<float>, 2> trail_enemy;
         glow_player.reserve(list.size() * 16u);
         glow_enemy.reserve(list.size() * 16u);
-        trail_player.reserve(list.size() * 16u);
-        trail_enemy.reserve(list.size() * 16u);
+        for (auto& batch : trail_player)
+                batch.reserve(list.size() * 16u);
+        for (auto& batch : trail_enemy)
+                batch.reserve(list.size() * 16u);
 
         for (projectile& shot : list)
         {
@@ -289,14 +300,13 @@ void Effects::draw_glow(std::span<projectile> list) const
 
                 const bool player_side = (shot.owner == bullet_owner::player);
                 std::vector<float>& glow_batch = player_side ? glow_player : glow_enemy;
-                std::vector<float>& trail_batch = player_side ? trail_player : trail_enemy;
 
                 //光晕：比本体更大的加性球壳
                 const float glow_scale[3] = { shot.radius * 2.2f, shot.radius * 2.2f, shot.radius * 2.2f };
                 const float glow_position[3] = { shot.pos.x, shot_y, shot.pos.y };
                 append_transform(glow_batch, glow_position, 0.0f, 0.0f, glow_scale);
 
-                //拖尾：沿速度反方向的细长方块
+                //拖尾：沿速度反方向拆成"近亮段 + 远暗段"，形成渐隐尾迹
                 if (!trail_on)
                         continue;
 
@@ -304,18 +314,31 @@ void Effects::draw_glow(std::span<projectile> list) const
                 if (speed <= 1e-3f)
                         continue;
 
-                const float length = player_side ? 40.0f : 18.0f;
+                const float length = player_side ? 46.0f : 20.0f;
                 const float dir_x = shot.vel.x / speed;
                 const float dir_z = shot.vel.y / speed;
-
-                //中点位置（局部 Z 轴对齐速度方向）
-                const float midpoint[3] = {
-                        shot.pos.x - dir_x * length * 0.5f,
-                        shot_y,
-                        shot.pos.y - dir_z * length * 0.5f };
-                const float trail_scale[3] = { 0.9f, 0.9f, length };
                 const float yaw = std::atan2(dir_x, dir_z);
-                append_transform(trail_batch, midpoint, yaw, 0.0f, trail_scale);
+
+                const float near_length = length * 0.55f;
+                const float far_length = length * 0.45f;
+
+                //近段（靠近弹体，较亮较粗）
+                const float near_center[3] = {
+                        shot.pos.x - dir_x * near_length * 0.5f,
+                        shot_y,
+                        shot.pos.y - dir_z * near_length * 0.5f };
+                const float near_scale[3] = { 1.0f, 1.0f, near_length };
+                append_transform(player_side ? trail_player[0] : trail_enemy[0],
+                        near_center, yaw, 0.0f, near_scale);
+
+                //远段（尾端，较暗较细）
+                const float far_center[3] = {
+                        shot.pos.x - dir_x * (near_length + far_length * 0.5f),
+                        shot_y,
+                        shot.pos.y - dir_z * (near_length + far_length * 0.5f) };
+                const float far_scale[3] = { 0.7f, 0.7f, far_length };
+                append_transform(player_side ? trail_player[1] : trail_enemy[1],
+                        far_center, yaw, 0.0f, far_scale);
         }
 
         //光晕（加性、不写深度）
@@ -335,21 +358,36 @@ void Effects::draw_glow(std::span<projectile> list) const
                         glow_enemy.data(), enemy_glow);
         }
 
-        //拖尾
+        //拖尾（近段 / 远段，各按归属一次实例化）
         const engine::Mesh_Handle cube = render_ctx::mesh_cube();
-        const uint32_t player_trail = static_cast<uint32_t>(trail_player.size() / 16u);
-        if (player_trail > 0)
+
+        const uint32_t player_near = static_cast<uint32_t>(trail_player[0].size() / 16u);
+        if (player_near > 0)
         {
                 render_ctx::draw_instanced(cube,
-                        render_ctx::material_get(fade(color_shot_player, 0.45f), true, false),
-                        trail_player.data(), player_trail);
+                        render_ctx::material_get(fade(color_shot_player, 0.58f), true, false),
+                        trail_player[0].data(), player_near);
         }
-        const uint32_t enemy_trail = static_cast<uint32_t>(trail_enemy.size() / 16u);
-        if (enemy_trail > 0)
+        const uint32_t player_far = static_cast<uint32_t>(trail_player[1].size() / 16u);
+        if (player_far > 0)
         {
                 render_ctx::draw_instanced(cube,
-                        render_ctx::material_get(fade(color_shot_enemy, 0.32f), true, false),
-                        trail_enemy.data(), enemy_trail);
+                        render_ctx::material_get(fade(color_shot_player, 0.22f), true, false),
+                        trail_player[1].data(), player_far);
+        }
+        const uint32_t enemy_near = static_cast<uint32_t>(trail_enemy[0].size() / 16u);
+        if (enemy_near > 0)
+        {
+                render_ctx::draw_instanced(cube,
+                        render_ctx::material_get(fade(color_shot_enemy, 0.42f), true, false),
+                        trail_enemy[0].data(), enemy_near);
+        }
+        const uint32_t enemy_far = static_cast<uint32_t>(trail_enemy[1].size() / 16u);
+        if (enemy_far > 0)
+        {
+                render_ctx::draw_instanced(cube,
+                        render_ctx::material_get(fade(color_shot_enemy, 0.16f), true, false),
+                        trail_enemy[1].data(), enemy_far);
         }
 }
 
@@ -396,12 +434,41 @@ void Effects::draw_world(void) const
                         render_ctx::material_get(fade(color_shot_player, k * 0.80f), true, false), transform);
         }
 
-        //---------- 粒子：按颜色分批实例化的发光小球 ----------
+        //---------- 命中冲击闪光：沿入射方向的短光锥 + 原位亮核 ----------
+        for (const impact& item : impact_list)
+        {
+                const float k = item.life / item.max_life;
+                const float length = 10.0f + 16.0f * k;
+                const float radius = item.size * (0.45f + 0.55f * k);
+                const float yaw = std::atan2(item.dir.x, item.dir.y);
+
+                const float center[3] = {
+                        item.pos.x + item.dir.x * length * 0.5f,
+                        setting::projectile_render_height,
+                        item.pos.y + item.dir.y * length * 0.5f };
+                const float cone_scale[3] = { radius, length, radius };
+
+                float transform[16];
+                render_ctx::transform_build(transform, center, yaw, pi * 0.5f, 0.0f, cone_scale);
+                render_ctx::draw(render_ctx::mesh_cone(),
+                        render_ctx::material_get(fade(item.color, k * 0.85f), true, false), transform);
+
+                //命中点亮核
+                const float core_position[3] = {
+                        item.pos.x, setting::projectile_render_height, item.pos.y };
+                const float core_scale[3] = {
+                        radius * 1.3f, radius * 1.3f, radius * 1.3f };
+                render_ctx::transform_build(transform, core_position, 0.0f, 0.0f, 0.0f, core_scale);
+                render_ctx::draw(render_ctx::mesh_sphere(),
+                        render_ctx::material_get(fade(item.color, k), true, false), transform);
+        }
+
+        //---------- 粒子：按颜色 + 透明度分桶实例化的发光小球 ----------
         std::map<uint32_t, std::vector<float>> batches;
         for (const particle& p : particle_list)
         {
-                const float k = p.life / p.max_life;
-                const float size = p.size * (0.45f + 0.55f * k);
+                const float k = std::clamp(p.life / p.max_life, 0.0f, 1.0f);
+                const float size = p.size * (0.35f + 0.65f * k);
 
                 const float position[3] = { p.pos.x, setting::particle_render_height, p.pos.y };
                 const float scale_factor[3] = { size, size, size };
@@ -409,7 +476,10 @@ void Effects::draw_world(void) const
                 float transform[16];
                 render_ctx::transform_build(transform, position, 0.0f, 0.0f, 0.0f, scale_factor);
 
-                const uint32_t key = (static_cast<uint32_t>(p.color.r) << 16)
+                //透明度分 6 桶（键高 8 位为桶序号），让火花随寿命自然淡出
+                const uint32_t bucket = static_cast<uint32_t>(k * 5.99f);
+                const uint32_t key = (bucket << 24)
+                        | (static_cast<uint32_t>(p.color.r) << 16)
                         | (static_cast<uint32_t>(p.color.g) << 8)
                         | static_cast<uint32_t>(p.color.b);
                 std::vector<float>& batch = batches[key];
@@ -419,12 +489,13 @@ void Effects::draw_world(void) const
         const engine::Mesh_Handle sphere = render_ctx::mesh_sphere();
         for (const auto& entry : batches)
         {
-                //还原颜色（alpha 统一取八成，保持柔和叠加）
+                //还原颜色与桶对应透明度（最低 40，最高 240）
+                const uint32_t bucket = (entry.first >> 24) & 0xFFu;
                 const Color tone{
                         static_cast<unsigned char>((entry.first >> 16) & 0xFF),
                         static_cast<unsigned char>((entry.first >> 8) & 0xFF),
                         static_cast<unsigned char>(entry.first & 0xFF),
-                        200 };
+                        static_cast<unsigned char>(40 + bucket * 40) };
                 const uint32_t count = static_cast<uint32_t>(entry.second.size() / 16u);
                 render_ctx::draw_instanced(sphere, render_ctx::material_get(tone, true, false),
                         entry.second.data(), count);
@@ -529,13 +600,30 @@ void Effects::on_event(shared_ptr<engine::Event> evt)
         if (evt == nullptr || !evt->config.is_object())
                 return;
 
-        //命中：小簇火花（位置由战斗系统写入载荷）
+        //命中：沿入射方向的扇形火花 + 冲击闪光（位置与方向由战斗系统写入载荷）
         if (evt->tag == event_tag_hit)
         {
                 const float x = evt->config.value("pos_x", 0.0f);
                 const float y = evt->config.value("pos_y", 0.0f);
-                //火花给足数量并略微收窄速度区间
-                burst(vec2{ x, y }, 6, color_spark, 50.0f, 170.0f, 0.16f, 0.32f);
+                const bool crit = evt->config.value("crit", 0) != 0;
+
+                //入射方向（零向量时退回 +X，保证扇形有基准）
+                vec2 dir{ evt->config.value("dir_x", 1.0f), evt->config.value("dir_y", 0.0f) };
+                dir = vec_normalize(dir);
+                if (dir.x == 0.0f && dir.y == 0.0f)
+                        dir = vec2{ 1.0f, 0.0f };
+
+                const Color spark = crit ? color_damage_crit : color_spark;
+                const int count = crit ? 14 : 9;
+
+                //主簇：沿入射方向前抛的扇形火花
+                burst_dir(vec2{ x, y }, count, spark, dir, 38.0f,
+                        70.0f, crit ? 300.0f : 220.0f, 0.16f, 0.34f);
+                //反溅：少量向后散开的短命火花
+                burst(vec2{ x, y }, 3, spark, 30.0f, 110.0f, 0.10f, 0.20f);
+
+                //冲击闪光（沿入射方向的短光锥）
+                spawn_impact(vec2{ x, y }, dir, spark, crit ? 4.2f : 2.6f, crit ? 0.18f : 0.12f);
 
                 //伤害数字：受设置开关控制
                 if (config::get().render.damage_number
@@ -544,7 +632,7 @@ void Effects::on_event(shared_ptr<engine::Event> evt)
                         damage_text d;
                         d.pos = vec2{ x, y };
                         d.value = evt->config.value("damage", 0);
-                        d.crit = evt->config.value("crit", 0) != 0;
+                        d.crit = crit;
                         d.life = damage_text_life;
                         d.max_life = damage_text_life;
                         damage_list.push_back(d);
@@ -657,6 +745,67 @@ void Effects::burst(const vec2& pos, int count, Color color, float speed_min,
 
                 particle_list.push_back(p);
         }
+}
+
+//生成一簇带方向的粒子
+void Effects::burst_dir(const vec2& pos, int count, Color color, const vec2& dir,
+        float spread_deg, float speed_min, float speed_max, float life_min, float life_max)
+{
+        //粒子开关关闭时不生成
+        if (!config::get().render.hit_particle)
+                return;
+
+        //基准角（dir 的极角）与半张角
+        const float base_angle = std::atan2(dir.y, dir.x);
+        const float half_spread = spread_deg * 0.5f * deg_to_rad;
+
+        for (int i = 0; i < count; i++)
+        {
+                if (static_cast<int>(particle_list.size()) >= particle_cap)
+                        return;
+
+                //在基准角两侧均匀抖动，形成入射方向的扇形
+                const float offset = (static_cast<float>(rng(0, 1000)) / 1000.0f - 0.5f)
+                        * 2.0f * half_spread;
+                const float angle = base_angle + offset;
+                const float speed = speed_min + (speed_max - speed_min)
+                        * (static_cast<float>(rng(0, 1000)) / 1000.0f);
+                const float life = life_min + (life_max - life_min)
+                        * (static_cast<float>(rng(0, 1000)) / 1000.0f);
+
+                particle p;
+                p.pos = pos;
+                p.vel = vec2{ std::cos(angle) * speed, std::sin(angle) * speed };
+                p.life = life;
+                p.max_life = life;
+                p.size = 1.8f + 2.8f * (static_cast<float>(rng(0, 1000)) / 1000.0f);
+                p.color = color;
+
+                particle_list.push_back(p);
+        }
+}
+
+//生成一次命中冲击闪光
+void Effects::spawn_impact(const vec2& pos, const vec2& dir, Color color, float size, float life)
+{
+        //与粒子同开关
+        if (!config::get().render.hit_particle)
+                return;
+
+        if (static_cast<int>(impact_list.size()) >= impact_cap)
+                return;
+
+        impact item;
+        item.pos = pos;
+        item.dir = vec_normalize(dir);
+        if (item.dir.x == 0.0f && item.dir.y == 0.0f)
+                item.dir = vec2{ 1.0f, 0.0f };
+        item.size = size;
+        item.life = life;
+        item.max_life = life;
+        item.color = color;
+
+        impact_list.push_back(item);
 }
 
 //生成一个扩散冲击环

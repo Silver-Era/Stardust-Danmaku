@@ -181,7 +181,8 @@ void Combat_System::bullet_to_enemy(World& world, Entity_Store& store)
                                 projectile_record_hit(shot, id);
 
                                 //发布命中事件（携带命中点与实际伤害，表现层据此生成火花与伤害数字）
-                                publish_hit(id, target->kind, taken, target->pos, shot.crit);
+                                publish_hit(id, target->kind, taken, target->pos,
+                                        vec_normalize(shot.vel), shot.crit);
 
                                 //生命归零：先取撤离所需数据，再回收敌人，最后发布击杀事件并生成掉落
                                 if (target->hp <= 0)
@@ -314,7 +315,7 @@ void Combat_System::harm_to_player(Entity_Store& store)
 
 //发布命中事件
 void Combat_System::publish_hit(uint64_t target, enemy_kind kind, int damage, const vec2& pos,
-        bool crit)
+        const vec2& dir, bool crit)
 {
         shared_ptr<engine::Event> evt = node.build_event(event_category_combat, event_tag_hit);
 
@@ -328,6 +329,8 @@ void Combat_System::publish_hit(uint64_t target, enemy_kind kind, int damage, co
         evt->config["crit"] = crit ? 1 : 0;
         evt->config["pos_x"] = pos.x;
         evt->config["pos_y"] = pos.y;
+        evt->config["dir_x"] = dir.x;
+        evt->config["dir_y"] = dir.y;
 
         node.send(evt);
 }

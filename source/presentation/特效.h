@@ -76,6 +76,12 @@ namespace Stardust_Barrage
                 //生成一簇粒子
                 void burst(const vec2& pos, int count, Color color, float speed_min,
                         float speed_max, float life_min, float life_max);
+                //生成一簇带方向的粒子（沿 dir 的扇形散布）
+                void burst_dir(const vec2& pos, int count, Color color, const vec2& dir,
+                        float spread_deg, float speed_min, float speed_max,
+                        float life_min, float life_max);
+                //生成一次命中冲击闪光（沿入射方向的短光锥）
+                void spawn_impact(const vec2& pos, const vec2& dir, Color color, float size, float life);
                 //生成一个扩散冲击环
                 void spawn_ring(const vec2& pos, float radius_end, float thickness,
                         Color color, float life);
@@ -146,6 +152,23 @@ namespace Stardust_Barrage
                         float max_life = 1.0f;
                 };
 
+                //单次命中冲击闪光（沿入射方向的短光锥）
+                struct impact
+                {
+                        //命中点（世界坐标）
+                        vec2 pos{};
+                        //入射方向（单位向量）
+                        vec2 dir{ 1.0f, 0.0f };
+                        //剩余寿命（秒）
+                        float life = 0.0f;
+                        //初始寿命（秒）
+                        float max_life = 1.0f;
+                        //基准尺寸（世界单位）
+                        float size = 2.0f;
+                        //颜色
+                        Color color{ 255, 255, 255, 255 };
+                };
+
                 //背景星点（世界坐标，构造时一次性生成）
                 struct star
                 {
@@ -165,6 +188,8 @@ namespace Stardust_Barrage
                 vector<ring> ring_list;
                 //活动枪口迸发
                 vector<muzzle> muzzle_list;
+                //活动命中冲击闪光
+                vector<impact> impact_list;
                 //活动伤害数字
                 vector<damage_text> damage_list;
                 //背景星点
