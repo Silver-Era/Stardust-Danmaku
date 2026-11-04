@@ -1,4 +1,4 @@
-#ifndef 星屑弹幕_界面文案_H
+﻿#ifndef 星屑弹幕_界面文案_H
 #define 星屑弹幕_界面文案_H
 
 /*
@@ -10,8 +10,8 @@
 <2>字体模块按 all_texts 收集全部用字——自定义字体只栅格化传入的码点，
    漏字会直接显示为空白，故码点集合必须与文案同源，不能靠手抄
 
-格式串统一采用 printf 风格（由 raylib 的 TextFormat 填充），
-以便与引擎/raylib 既有文本接口保持一致
+格式串统一采用 printf 风格（由各界面以 snprintf 填充），
+以便与界面绘制代码的文本接口保持一致
 */
 
 namespace Stardust_Barrage::text
@@ -132,7 +132,7 @@ namespace Stardust_Barrage::text
         inline constexpr const char* settings_player_hp = "玩家生命";
         inline constexpr const char* settings_fire_interval = "射击间隔";
         inline constexpr const char* settings_weapon_damage = "单发伤害";
-        //瞄准模式（下拉框，名称以分号连接，供 raygui 组合框使用）
+        //瞄准模式（下拉框，名称以分号连接，供界面下拉框使用）
         inline constexpr const char* settings_aim_mode = "瞄准模式";
         inline constexpr const char* aim_mode_join = "自动索敌;鼠标校准;鼠标自由";
 
@@ -173,7 +173,7 @@ namespace Stardust_Barrage::text
         //底部提示
         inline constexpr const char* settings_hint = "ESC 返回游戏        改动即时生效并自动保存";
 
-        //全部分辨率档位名称（以分号连接，供 raygui 组合框使用；
+        //全部分辨率档位名称（以分号连接，供界面下拉框使用；
         //各档位名称在此一处定义，界面不再另存一份）
         inline constexpr const char* resolution_join =
                 "自动（屏幕四分之三）;1280x720;1600x900;1920x1080;2560x1440";
@@ -335,3 +335,4 @@ namespace Stardust_Barrage::text
 }
 
 #endif
+

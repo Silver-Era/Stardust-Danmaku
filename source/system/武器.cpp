@@ -1,4 +1,4 @@
-#include "武器.h"
+﻿#include "武器.h"
 #include "设置数据.h"
 #include "../foundation/视口.h"
 
@@ -12,7 +12,7 @@ Fire 事件在出膛的同一处发布，表现层因此与弹丸出生严格同
 <1>0 自动索敌：朝向取射程内最近的敌人，无目标不开火（本作原行为）
 <2>1 鼠标校准：朝向取"玩家 → 鼠标世界点"，但仍需射程内有敌人才开火
 <3>2 鼠标自由：朝向取鼠标世界点，且按冷却即可开火（不需要索敌）
-鼠标世界点由 视口::pointer_world 反解，本模块不直接接触 raylib 的输入接口
+鼠标世界点由 视口::pointer_world 反解，本模块不直接接触窗口系统的输入接口
 */
 
 using namespace Stardust_Barrage;
@@ -149,3 +149,4 @@ void Weapon_System::publish_fire(const vec2& pos, const vec2& aim)
 
         node.send(evt);
 }
+

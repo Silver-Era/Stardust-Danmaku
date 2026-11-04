@@ -1,4 +1,4 @@
-#ifndef 星屑弹幕_常量表_H
+﻿#ifndef 星屑弹幕_常量表_H
 #define 星屑弹幕_常量表_H
 
 #include "前置头文件包含.h"
@@ -44,7 +44,7 @@ namespace Stardust_Barrage::setting
         inline constexpr int window_min_height = 540;
         /*
         窗口底部为任务栏预留的纵向余量（像素）
-        raylib 只给"显示器整屏尺寸"，不给"可用工作区"，故居中与夹取时按该值预留，
+        显示器查询只给整屏尺寸、不给可用工作区，故窗口夹取时按该值预留，
         否则窗口底部会被任务栏遮住（左下生命条与经验条被切的直接原因）
         */
         inline constexpr int window_taskbar_margin = 56;
