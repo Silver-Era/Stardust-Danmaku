@@ -482,12 +482,13 @@ bool render_ctx::init(void)
         g_renderer.shadow_range_set(42.0f, 1.0f, 120.0f);
 
         //全屏设置（窗口已创建，非全屏时再按档位设尺寸）
+        //此处临时置就绪标记，使 apply_window 不被前置检查拦下（失败路径均已提前返回）
+        g_ready = true;
         apply_window();
 
         //计时起点
         g_last_time = std::chrono::steady_clock::now();
         g_dt = 0.0f;
-        g_ready = true;
         return true;
 }
 
@@ -749,7 +750,10 @@ engine::Material_Handle render_ctx::material_get(const Color& color, bool additi
         //缓存键
         material_key key;
         //alpha 量化到 16 级，避免逐帧变化的淡出值把材质缓存无限撑大
-        unsigned char quantized_alpha = static_cast<unsigned char>((color.a / 16u) * 16u);
+        //（255 必须保持 255，否则全不透明材质会被误判成 Alpha 混合档）
+        unsigned char quantized_alpha = (color.a >= 240u)
+                ? 255u
+                : static_cast<unsigned char>((color.a / 16u) * 16u);
         if (color.a > 0 && quantized_alpha == 0)
                 quantized_alpha = 16;
         const Color adjusted{ color.r, color.g, color.b, quantized_alpha };

@@ -117,16 +117,22 @@ namespace
                         render_ctx::material_get(color, false, true, emissive), transform);
         }
 
-        //绘制贴地圆环（水平圆环）
-        void draw_ground_ring(const vec2& pos, float radius, const Color& color)
+        //绘制水平圆环（指定高度）
+        void draw_ring_at(const vec2& pos, float center_y, float radius, const Color& color)
         {
-                const float position[3] = { pos.x, setting::ground_ring_height, pos.y };
+                const float position[3] = { pos.x, center_y, pos.y };
                 const float scale_factor[3] = { radius, radius, radius };
 
                 float transform[16];
                 render_ctx::transform_build(transform, position, 0.0f, 0.0f, 0.0f, scale_factor);
                 render_ctx::draw(render_ctx::mesh_torus(),
                         render_ctx::material_get(color, true, false), transform);
+        }
+
+        //绘制贴地圆环（水平圆环）
+        void draw_ground_ring(const vec2& pos, float radius, const Color& color)
+        {
+                draw_ring_at(pos, setting::ground_ring_height, radius, color);
         }
 
         //绘制贴地光池（圆盘，压平到 XZ 平面）
@@ -516,10 +522,8 @@ void Renderer::draw_boss_foe(const enemy& boss, float now) const
                 const float halo_y = body_y + (t - 0.5f) * core_tip * 1.6f;
                 const float halo_r = R * setting::boss_halo_radius_scale
                         * (1.0f - 0.18f * std::fabs(t - 0.5f) * 2.0f);
-                draw_ground_ring(vec2{ boss.pos.x, boss.pos.y }, halo_r,
+                draw_ring_at(boss.pos, halo_y, halo_r,
                         Color{ color_boss_edge.r, color_boss_edge.g, color_boss_edge.b, 140 });
-                //环带高度需要单独定位：此处以贴地近似后再抬高
-                (void)halo_y;
         }
 
         //顶冠双角

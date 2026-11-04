@@ -115,15 +115,10 @@ int Upgrade_Panel::draw(const Progression_System& prog) const
                 ImGui::PopTextWrapPos();
                 ImGui::PopStyleColor();
 
-                //悬停高亮 + 点击选择
+                //悬停高亮 + 点击选择（边框颜色由 ImGui 默认的 hovered 状态给出）
                 const bool hovered = ImGui::IsWindowHovered();
-                if (hovered)
-                {
-                        ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.59f, 0.90f, 1.00f, 1.00f));
-                        ImGui::PopStyleColor();
-                        if (ImGui::IsMouseClicked(0))
-                                chosen = i;
-                }
+                if (hovered && ImGui::IsMouseClicked(0))
+                        chosen = i;
 
                 ImGui::EndChild();
                 ImGui::PopID();

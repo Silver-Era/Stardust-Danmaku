@@ -132,9 +132,10 @@ void Combat_System::bullet_to_enemy(World& world, Entity_Store& store)
                         continue;
 
                 //广相：查询弹丸周围区块，搜索半径取"弹丸半径 + 最大敌人半径"
-                //这样任何可能与本弹相交的敌人都不会落在查询范围之外
+                //（首领半径大于精英，须取两者最大值，否则首领边缘命中会被漏检）
                 vector<engine::Tree_Chunk_Data<chunk_entities>> chunks;
-                world.query_range(shot.pos, shot.radius + setting::elite_radius, chunks);
+                world.query_range(shot.pos,
+                        shot.radius + std::max(setting::elite_radius, setting::boss_radius), chunks);
 
                 //本发是否已在本次结算中被消耗（非穿透命中即消耗）
                 bool consumed = false;
