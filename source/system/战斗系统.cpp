@@ -1,4 +1,4 @@
-﻿#include "战斗系统.h"
+﻿﻿#include "战斗系统.h"
 #include "常量表.h"
 
 /*
@@ -127,8 +127,8 @@ void Combat_System::bullet_to_enemy(World& world, Entity_Store& store)
         {
                 projectile& shot = bullets[i];
 
-                //跳过已回收槽位与敌弹
-                if (!shot.valid() || shot.owner != bullet_owner::player)
+                //跳过敌弹
+                if (shot.owner != bullet_owner::player)
                         continue;
 
                 //广相：查询弹丸周围区块，搜索半径取"弹丸半径 + 最大敌人半径"
@@ -232,9 +232,6 @@ void Combat_System::harm_to_player(Entity_Store& store)
 
         for (enemy& foe : store.enemies())
         {
-                if (!foe.valid())
-                        continue;
-
                 //窄相：圆-圆相交
                 vec2 diff = foe.pos - hero.pos;
                 float reach = foe.radius + hero.radius;
@@ -273,7 +270,7 @@ void Combat_System::harm_to_player(Entity_Store& store)
 
         for (projectile& shot : store.projectiles())
         {
-                if (!shot.valid() || shot.owner != bullet_owner::enemy)
+                if (shot.owner != bullet_owner::enemy)
                         continue;
 
                 vec2 diff = shot.pos - hero.pos;
@@ -323,14 +320,14 @@ void Combat_System::publish_hit(uint64_t target, enemy_kind kind, int damage, co
         if (evt == nullptr)
                 return;
 
-        evt->config["target"] = target;
-        evt->config["target_kind"] = kind_name(kind);
-        evt->config["damage"] = damage;
-        evt->config["crit"] = crit ? 1 : 0;
-        evt->config["pos_x"] = pos.x;
-        evt->config["pos_y"] = pos.y;
-        evt->config["dir_x"] = dir.x;
-        evt->config["dir_y"] = dir.y;
+        evt->config[event_field_target] = target;
+        evt->config[event_field_target_kind] = kind_name(kind);
+        evt->config[event_field_damage] = damage;
+        evt->config[event_field_crit] = crit ? 1 : 0;
+        evt->config[event_field_pos_x] = pos.x;
+        evt->config[event_field_pos_y] = pos.y;
+        evt->config[event_field_dir_x] = dir.x;
+        evt->config[event_field_dir_y] = dir.y;
 
         node.send(evt);
 }
@@ -342,11 +339,11 @@ void Combat_System::publish_death(uint64_t target, enemy_kind kind, int score, c
         if (evt == nullptr)
                 return;
 
-        evt->config["target"] = target;
-        evt->config["target_kind"] = kind_name(kind);
-        evt->config["score"] = score;
-        evt->config["pos_x"] = pos.x;
-        evt->config["pos_y"] = pos.y;
+        evt->config[event_field_target] = target;
+        evt->config[event_field_target_kind] = kind_name(kind);
+        evt->config[event_field_score] = score;
+        evt->config[event_field_pos_x] = pos.x;
+        evt->config[event_field_pos_y] = pos.y;
 
         node.send(evt);
 }
@@ -394,8 +391,8 @@ void Combat_System::publish_hurt(int hp, int max_hp)
         if (evt == nullptr)
                 return;
 
-        evt->config["hp"] = hp;
-        evt->config["max_hp"] = max_hp;
+        evt->config[event_field_hp] = hp;
+        evt->config[event_field_max_hp] = max_hp;
 
         node.send(evt);
 }

@@ -51,10 +51,10 @@ namespace Stardust_Barrage::setting
         //窗口四周为边框预留的余量（像素）
         inline constexpr int window_edge_margin = 16;
 
-        //地图半宽（世界单位）——取设计半宽的五倍
-        inline constexpr float map_half_width = design_width * 0.5f * 5.0f;
-        //地图半高（世界单位）——取设计半高的五倍
-        inline constexpr float map_half_height = design_height * 0.5f * 5.0f;
+        //地图半宽（世界单位）——取设计半宽的十六倍（面积约为旧图的十倍）
+        inline constexpr float map_half_width = design_width * 0.5f * 16.0f;
+        //地图半高（世界单位）——取设计半高的十六倍（面积约为旧图的十倍）
+        inline constexpr float map_half_height = design_height * 0.5f * 16.0f;
 
         //========================================================================
         // 二、空间分区
@@ -63,7 +63,7 @@ namespace Stardust_Barrage::setting
         //四叉树最小区块边长（地图放大后仍保持该粒度：命中判定精度不变）
         inline constexpr uint64_t tree_block_size = 64;
         //四叉树初始边长（须覆盖地图尺度，否则插入与查询会反复触发扩树）
-        inline constexpr uint64_t tree_min_size = 8192;
+        inline constexpr uint64_t tree_min_size = 32768;
         //四叉树边长上限
         inline constexpr uint64_t tree_max_size = 65536;
 
@@ -239,17 +239,17 @@ namespace Stardust_Barrage::setting
         inline constexpr float river_bend_wavelength_main = 3600.0f;
         inline constexpr float river_bend_wavelength_sub = 1300.0f;
         //河面半宽基准与沿程波动幅度（世界单位）
-        inline constexpr float river_half_width = 150.0f;
-        inline constexpr float river_half_width_swing = 55.0f;
+        inline constexpr float river_half_width = 230.0f;
+        inline constexpr float river_half_width_swing = 85.0f;
         //河岸浅滩在河面之外的额外宽度
         inline constexpr float river_bank_extra = 46.0f;
         //出生点附近允许的河道中心线最大偏移：
         //相位若随机得更远，河道就整条绕到地图边角，开局视野里一滴水都看不到，
         //故生成时据此做拒绝采样（只影响开局观感，不参与任何玩法判定）
-        inline constexpr float river_birth_offset_limit = 420.0f;
+        inline constexpr float river_birth_offset_limit = 260.0f;
 
         //草皮色斑数量与半径范围（世界单位）
-        inline constexpr int ground_patch_count = 96;
+        inline constexpr int ground_patch_count = 420;
         inline constexpr float ground_patch_radius_min = 180.0f;
         inline constexpr float ground_patch_radius_max = 640.0f;
 

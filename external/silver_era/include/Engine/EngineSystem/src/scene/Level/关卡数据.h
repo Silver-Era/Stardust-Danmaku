@@ -3,11 +3,11 @@
 #include "Engine/EngineSystem/common/前置头文件包含.h"
 /*
 相机 / 光照 / 雾三组：直接复用渲染层的纯数据类型
-渲染层已整体迁入本层（src/core/Renderer），故关卡数据不再维护中立副本，
+渲染层已独立为同级层（Engine/EngineRenderer），故关卡数据不再维护中立副本，
 `Camera_Data / Light_Data / Fog_Data` 原样作为 `Level_Data` 的三组字段；
 应用层 / 系统层提交场景时同样直接使用这三组类型，无需任何字段映射。
 */
-#include "Engine/EngineSystem/src/core/Renderer/src/render/Scene/场景数据.h"
+#include "Engine/EngineRenderer/src/render/Scene/场景数据.h"
 
 /*
 关卡数据（第四百二十九轮迁入系统层；方向六阶段 A）

@@ -149,9 +149,6 @@ int Progression_System::absorb(Entity_Store& store)
 
         for (drop& d : store.drops())
         {
-                if (!d.valid())
-                        continue;
-
                 //圆-圆相交（比较距离平方，免开方）
                 float reach = reach_base + d.radius;
                 vec2 diff = d.pos - hero.pos;
@@ -349,8 +346,8 @@ void Progression_System::publish_level_up(int level, int level_up_total)
         if (evt == nullptr)
                 return;
 
-        evt->config["level"] = level;
-        evt->config["level_up_total"] = level_up_total;
+        evt->config[event_field_level] = level;
+        evt->config[event_field_level_up_total] = level_up_total;
 
         node.send(evt);
 }
@@ -363,11 +360,11 @@ void Progression_System::publish_pickup(int gain, int total, const vec2& pos)
         if (evt == nullptr)
                 return;
 
-        evt->config["xp"] = gain;
-        evt->config["total"] = total;
+        evt->config[event_field_xp] = gain;
+        evt->config[event_field_total] = total;
         //拾取位置一并下发：表现层据此在原地放一小簇闪光
-        evt->config["pos_x"] = pos.x;
-        evt->config["pos_y"] = pos.y;
+        evt->config[event_field_pos_x] = pos.x;
+        evt->config[event_field_pos_y] = pos.y;
 
         node.send(evt);
 }

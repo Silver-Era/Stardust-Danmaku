@@ -1,8 +1,8 @@
 #pragma once
 //预编译头
-#include "Engine/EngineSystem/src/core/Renderer/common/前置头文件包含.h"
+#include "Engine/EngineRenderer/common/前置头文件包含.h"
 //渲染器门面（Vulkan-free 公共面：资源创建 / 纯数据场景提交 / 绘制登记）
-#include "Engine/EngineSystem/src/core/Renderer/src/render/Renderer/渲染器.h"
+#include "Engine/EngineRenderer/src/render/Renderer/渲染器.h"
 //系统层关卡数据（关卡文本读写已下沉到 EngineSystem）
 #include "Engine/EngineSystem/src/scene/Level/关卡文本.h"
 //系统层场景清单解析（清单语法职责已下沉到 EngineSystem）

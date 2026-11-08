@@ -34,8 +34,8 @@ void Wave_System::update(float dt, Entity_Store& store)
                         event_tag_wave);
                 if (evt != nullptr)
                 {
-                        evt->config["wave"] = wave_num;
-                        evt->config["rate"] = spawn_rate();
+                        evt->config[event_field_wave] = wave_num;
+                        evt->config[event_field_rate] = spawn_rate();
                         node.send(evt);
                 }
         }
@@ -157,11 +157,11 @@ void Wave_System::spawn_boss(Entity_Store& store)
         if (evt == nullptr)
                 return;
 
-        evt->config["hp"] = setting::boss_hp;
-        evt->config["max_hp"] = setting::boss_hp;
+        evt->config[event_field_hp] = setting::boss_hp;
+        evt->config[event_field_max_hp] = setting::boss_hp;
         //出场位置一并下发：表现层据此做出场冲击与震动（表现层不认识实体）
-        evt->config["pos_x"] = pos.x;
-        evt->config["pos_y"] = pos.y;
+        evt->config[event_field_pos_x] = pos.x;
+        evt->config[event_field_pos_y] = pos.y;
 
         node.send(evt);
 }

@@ -216,11 +216,11 @@ namespace Stardust_Barrage
                         float mul = 1.0f + static_cast<float>(bonus_stack)
                                 * setting::combo_bonus_per;
 
-                        int base = evt->config.value("score", 0);
+                        int base = evt->config.value(event_field_score, 0);
                         score_num += static_cast<int>(lround(static_cast<double>(base) * mul));
 
                         //载荷未标注类型时按小兵处理
-                        string kind = evt->config.value("target_kind", string("normal"));
+                        string kind = evt->config.value(event_field_target_kind, string("normal"));
                         if (kind == "elite")
                                 elite_kill_num++;
                         else if (kind == "boss")
@@ -305,17 +305,17 @@ namespace Stardust_Barrage
                 if (evt->tag == event_tag_hit)
                 {
                         hits++;
-                        damage += evt->config.value("damage", 0);
+                        damage += evt->config.value(event_field_damage, 0);
                 }
                 //死亡事件：累加击杀数
                 else if (evt->tag == event_tag_death)
                         kills++;
                 //波次事件：记录当前波次编号
                 else if (evt->tag == event_tag_wave)
-                        wave_num = evt->config.value("wave", 0);
+                        wave_num = evt->config.value(event_field_wave, 0);
                 //首领阶段事件：记录阶段号（+1 使 0 保持"尚未切换"语义）
                 else if (evt->tag == event_tag_boss_phase)
-                        boss_phase_num = evt->config.value("phase", 0) + 1;
+                        boss_phase_num = evt->config.value(event_field_phase, 0) + 1;
                 //升级事件：累加升级次数
                 else if (evt->tag == event_tag_level_up)
                         level_ups++;
@@ -372,7 +372,7 @@ namespace Stardust_Barrage
                 //死亡事件：仅精英与首领给提示，小兵击杀过于频繁不打扰玩家
                 if (evt->tag == event_tag_death)
                 {
-                        string kind = evt->config.value("target_kind", string("normal"));
+                        string kind = evt->config.value(event_field_target_kind, string("normal"));
                         if (kind == "elite")
                                 push(text::notice_elite_down);
                         else if (kind == "boss")
@@ -383,7 +383,7 @@ namespace Stardust_Barrage
                 {
                         char buffer[128];
                         std::snprintf(buffer, sizeof(buffer), text::notice_wave,
-                                static_cast<int>(evt->config.value("wave", 0)));
+                                static_cast<int>(evt->config.value(event_field_wave, 0)));
                         push(buffer);
                 }
                 //受击事件：提示剩余生命
@@ -391,7 +391,7 @@ namespace Stardust_Barrage
                 {
                         char buffer[128];
                         std::snprintf(buffer, sizeof(buffer), text::notice_hurt,
-                                static_cast<int>(evt->config.value("hp", 0)));
+                                static_cast<int>(evt->config.value(event_field_hp, 0)));
                         push(buffer);
                 }
                 //首领出场：提示并作为"硬仗开始"的信号
@@ -404,7 +404,7 @@ namespace Stardust_Barrage
                 {
                         char buffer[128];
                         std::snprintf(buffer, sizeof(buffer), text::notice_boss_phase,
-                                static_cast<int>(evt->config.value("phase", 0)) + 1);
+                                static_cast<int>(evt->config.value(event_field_phase, 0)) + 1);
                         push(buffer);
                 }
                 //升级事件：提示当前等级
@@ -412,7 +412,7 @@ namespace Stardust_Barrage
                 {
                         char buffer[128];
                         std::snprintf(buffer, sizeof(buffer), text::notice_level_up,
-                                static_cast<int>(evt->config.value("level", 1)));
+                                static_cast<int>(evt->config.value(event_field_level, 1)));
                         push(buffer);
                 }
         }

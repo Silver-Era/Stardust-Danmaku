@@ -1,4 +1,4 @@
-﻿#include "前置头文件包含.h"
+﻿﻿#include "前置头文件包含.h"
 #include "公共类型.h"
 #include "常量表.h"
 #include "设置数据.h"
@@ -252,7 +252,7 @@ int main(int argc, char** argv)
                 //当前首领
                 for (enemy& foe : store.enemies())
                 {
-                        if (foe.valid() && foe.kind == enemy_kind::boss)
+                        if (foe.kind == enemy_kind::boss)
                         {
                                 view.boss = &foe;
                                 break;

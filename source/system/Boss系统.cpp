@@ -46,7 +46,7 @@ enemy* Boss_System::current_boss(Entity_Store& store) const
 {
         for (enemy& foe : store.enemies())
         {
-                if (foe.valid() && foe.kind == enemy_kind::boss)
+                if (foe.kind == enemy_kind::boss)
                         return &foe;
         }
         return nullptr;
@@ -203,11 +203,11 @@ void Boss_System::publish_boss_phase(int phase, float hp_ratio, const vec2& pos)
         if (evt == nullptr)
                 return;
 
-        evt->config["phase"] = phase;
-        evt->config["hp_ratio"] = hp_ratio;
+        evt->config[event_field_phase] = phase;
+        evt->config[event_field_hp_ratio] = hp_ratio;
         //阶段切换位置一并下发：表现层据此在原地放一圈扩散环
-        evt->config["pos_x"] = pos.x;
-        evt->config["pos_y"] = pos.y;
+        evt->config[event_field_pos_x] = pos.x;
+        evt->config[event_field_pos_y] = pos.y;
 
         node.send(evt);
 }

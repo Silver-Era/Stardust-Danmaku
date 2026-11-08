@@ -1,4 +1,4 @@
-﻿#ifndef 星屑弹幕_渲染器_H
+﻿﻿#ifndef 星屑弹幕_渲染器_H
 #define 星屑弹幕_渲染器_H
 
 #include "../foundation/前置头文件包含.h"
@@ -19,8 +19,7 @@
    保证渲染层与逻辑层单向依赖
    （唯一例外是构造时把中转站交给内部的特效模块用于"订阅"事件——订阅同样只读）
 <3>文本一律取自 foundation/界面文案.h
-<4>容器形参为非 const 引用而非 const 引用，原因是引擎 Object::valid() 未加 const；
-   本模块以"只读约定"代替语言层面的 const 保护
+<4>容器形参沿用非 const 引用（历史接口），本模块以"只读约定"代替语言层面的 const 保护
 <5>三维坐标映射：游戏世界 (x, y) 映射到 (x, 0, y)，地面平面为 y=0，3D 的 y 轴为高度
 <6>两段绘制：draw_play 只登记三维绘制项（须在主循环内、frame_render 之前调用）；
    draw_hud 在 ImGui 帧内绘制界面层（由渲染上下文的 UI 回调调用）
@@ -31,7 +30,7 @@ namespace Stardust_Barrage
         //一帧绘制视图（只读数据的聚合，避免超长形参表）
         struct frame_view
         {
-                //玩家（玩家不入对象池，无 valid() 问题，可为 const）
+                //玩家（玩家不入对象池，可为 const）
                 const player* hero = nullptr;
                 //敌人容器
                 std::span<enemy> enemies{};

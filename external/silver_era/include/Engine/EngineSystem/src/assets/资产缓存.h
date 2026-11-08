@@ -1,8 +1,8 @@
 #pragma once
 //预编译头
-#include "Engine/EngineSystem/src/core/Renderer/common/前置头文件包含.h"
+#include "Engine/EngineRenderer/common/前置头文件包含.h"
 //渲染器门面（资源创建 / 卸载 / 绘制登记）
-#include "Engine/EngineSystem/src/core/Renderer/src/render/Renderer/渲染器.h"
+#include "Engine/EngineRenderer/src/render/Renderer/渲染器.h"
 
 /*
 资产缓存桥（应用层；渲染层职责下沉第三批）

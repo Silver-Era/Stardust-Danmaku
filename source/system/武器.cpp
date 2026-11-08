@@ -142,10 +142,10 @@ void Weapon_System::publish_fire(const vec2& pos, const vec2& aim)
         if (evt == nullptr)
                 return;
 
-        evt->config["pos_x"] = pos.x;
-        evt->config["pos_y"] = pos.y;
-        evt->config["aim_x"] = aim.x;
-        evt->config["aim_y"] = aim.y;
+        evt->config[event_field_pos_x] = pos.x;
+        evt->config[event_field_pos_y] = pos.y;
+        evt->config[event_field_aim_x] = aim.x;
+        evt->config[event_field_aim_y] = aim.y;
 
         node.send(evt);
 }

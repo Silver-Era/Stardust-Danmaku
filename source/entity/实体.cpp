@@ -1,4 +1,4 @@
-﻿#include "实体.h"
+﻿﻿#include "实体.h"
 
 /*
 实体实现
@@ -7,7 +7,7 @@
 <1>build() 内部 objects.push_back({}) 可能触发扩容，使既有引用失效——
    故所有"遍历中生成"一律改为"遍历中收集、遍历后生成"
 <2>unload() 不擦除容器元素，仅将对象置为无效并回收索引槽；
-   故遍历时必须逐个 valid() 判定
+   经对象池 begin()/end() 取到的一律是有效对象，故遍历无需再判有效
 <3>clear() 会把 ID 分配器重置到 0，与"0 = 非法 ID"哨兵冲突，本作禁用
 */
 
@@ -22,10 +22,7 @@ void Entity_Store::reset(void)
         //收集全部有效敌人编号（遍历中不得卸载，避免与索引回收互相干扰）
         vector<uint64_t> enemy_ids;
         for (enemy& e : enemy_pool)
-        {
-                if (e.valid())
-                        enemy_ids.push_back(e.ID());
-        }
+                enemy_ids.push_back(e.ID());
         //统一卸载
         for (uint64_t id : enemy_ids)
                 enemy_pool.unload(id);
@@ -33,20 +30,14 @@ void Entity_Store::reset(void)
         //收集并卸载全部有效投射物
         vector<uint64_t> projectile_ids;
         for (projectile& p : projectile_pool)
-        {
-                if (p.valid())
-                        projectile_ids.push_back(p.ID());
-        }
+                projectile_ids.push_back(p.ID());
         for (uint64_t id : projectile_ids)
                 projectile_pool.unload(id);
 
         //收集并卸载全部有效掉落物
         vector<uint64_t> drop_ids;
         for (drop& d : drop_pool)
-        {
-                if (d.valid())
-                        drop_ids.push_back(d.ID());
-        }
+                drop_ids.push_back(d.ID());
         for (uint64_t id : drop_ids)
                 drop_pool.unload(id);
 
@@ -270,9 +261,6 @@ enemy* Entity_Store::enemy_at(uint64_t id)
         auto it = enemy_pool.find(id);
         if (it == enemy_pool.end())
                 return nullptr;
-        //无效对象（已卸载但仍占槽）不可用
-        if (!it->valid())
-                return nullptr;
         return &(*it);
 }
 
@@ -282,8 +270,6 @@ projectile* Entity_Store::projectile_at(uint64_t id)
         auto it = projectile_pool.find(id);
         if (it == projectile_pool.end())
                 return nullptr;
-        if (!it->valid())
-                return nullptr;
         return &(*it);
 }
 
@@ -292,8 +278,6 @@ drop* Entity_Store::drop_at(uint64_t id)
 {
         auto it = drop_pool.find(id);
         if (it == drop_pool.end())
-                return nullptr;
-        if (!it->valid())
                 return nullptr;
         return &(*it);
 }
@@ -351,9 +335,6 @@ void Entity_Store::advance(float dt)
         //---------- 敌人 ----------
         for (enemy& e : enemy_pool)
         {
-                if (!e.valid())
-                        continue;
-
                 //朝向玩家重算方向（大小取本敌人速度标量）
                 vec2 to_hero = hero_data.pos - e.pos;
 
@@ -453,9 +434,6 @@ void Entity_Store::advance(float dt)
 
         for (projectile& p : projectile_pool)
         {
-                if (!p.valid())
-                        continue;
-
                 //位移
                 p.pos += p.vel * dt;
 
@@ -489,9 +467,6 @@ void Entity_Store::advance(float dt)
 
         for (drop& d : drop_pool)
         {
-                if (!d.valid())
-                        continue;
-
                 //与玩家的位移
                 vec2 to_hero = hero_data.pos - d.pos;
 
@@ -529,10 +504,6 @@ bool Entity_Store::nearest_enemy(const vec2& from, float max_dist, vec2& out_dir
 
         for (enemy& e : enemy_pool)
         {
-                //无效对象跳过
-                if (!e.valid())
-                        continue;
-
                 //距离平方
                 vec2 diff = e.pos - from;
                 float dist_sq = diff.length_sq();

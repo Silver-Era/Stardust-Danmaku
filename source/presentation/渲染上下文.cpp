@@ -1,10 +1,11 @@
-﻿#include "渲染上下文.h"
+#include "渲染上下文.h"
+#include "配色.h"
 #include "../foundation/设置数据.h"
 #include "../foundation/界面文案.h"
 
 //Vulkan / SDL3 只在本实现文件内出现
 #include <SDL3/SDL.h>
-#include "Engine/EngineSystem/src/core/Renderer/src/render/Renderer/渲染器_UI通道.h"
+#include "Engine/EngineRenderer/src/render/Renderer/渲染器_UI通道.h"
 
 //Dear ImGui 与两条后端
 #include "imgui.h"
@@ -177,32 +178,32 @@ namespace
                 return g_font_small != nullptr;
         }
 
-        //应用深蓝主题（与游玩画面基调一致）
+        //应用中性深灰蓝主题（与画面自然色调一致，不与场景抢色）
         void apply_theme(void)
         {
                 ImGuiStyle& style = ImGui::GetStyle();
                 ImVec4* colors = style.Colors;
 
-                colors[ImGuiCol_WindowBg]       = ImVec4(0.06f, 0.09f, 0.16f, 0.96f);
-                colors[ImGuiCol_ChildBg]        = ImVec4(0.08f, 0.12f, 0.20f, 0.92f);
-                colors[ImGuiCol_PopupBg]        = ImVec4(0.08f, 0.12f, 0.20f, 0.98f);
-                colors[ImGuiCol_Border]         = ImVec4(0.35f, 0.55f, 0.80f, 0.55f);
-                colors[ImGuiCol_Text]           = ImVec4(0.90f, 0.94f, 1.00f, 1.00f);
-                colors[ImGuiCol_TextDisabled]   = ImVec4(0.55f, 0.62f, 0.72f, 1.00f);
-                colors[ImGuiCol_FrameBg]        = ImVec4(0.12f, 0.20f, 0.34f, 1.00f);
-                colors[ImGuiCol_FrameBgHovered] = ImVec4(0.18f, 0.30f, 0.48f, 1.00f);
-                colors[ImGuiCol_FrameBgActive]  = ImVec4(0.22f, 0.38f, 0.58f, 1.00f);
-                colors[ImGuiCol_Button]         = ImVec4(0.16f, 0.32f, 0.56f, 1.00f);
-                colors[ImGuiCol_ButtonHovered]  = ImVec4(0.26f, 0.48f, 0.78f, 1.00f);
-                colors[ImGuiCol_ButtonActive]   = ImVec4(0.12f, 0.26f, 0.46f, 1.00f);
-                colors[ImGuiCol_Header]         = ImVec4(0.20f, 0.38f, 0.62f, 0.95f);
-                colors[ImGuiCol_HeaderHovered]  = ImVec4(0.28f, 0.50f, 0.80f, 1.00f);
-                colors[ImGuiCol_HeaderActive]   = ImVec4(0.16f, 0.34f, 0.58f, 1.00f);
-                colors[ImGuiCol_CheckMark]      = ImVec4(0.55f, 0.85f, 1.00f, 1.00f);
-                colors[ImGuiCol_SliderGrab]     = ImVec4(0.40f, 0.70f, 1.00f, 1.00f);
-                colors[ImGuiCol_SliderGrabActive] = ImVec4(0.60f, 0.88f, 1.00f, 1.00f);
-                colors[ImGuiCol_TitleBg]        = ImVec4(0.10f, 0.18f, 0.32f, 1.00f);
-                colors[ImGuiCol_TitleBgActive]  = ImVec4(0.16f, 0.32f, 0.56f, 1.00f);
+                colors[ImGuiCol_WindowBg]       = ImVec4(0.10f, 0.12f, 0.16f, 0.96f);
+                colors[ImGuiCol_ChildBg]        = ImVec4(0.13f, 0.16f, 0.21f, 0.92f);
+                colors[ImGuiCol_PopupBg]        = ImVec4(0.13f, 0.16f, 0.21f, 0.98f);
+                colors[ImGuiCol_Border]         = ImVec4(0.45f, 0.55f, 0.68f, 0.58f);
+                colors[ImGuiCol_Text]           = ImVec4(0.94f, 0.96f, 0.99f, 1.00f);
+                colors[ImGuiCol_TextDisabled]   = ImVec4(0.58f, 0.63f, 0.70f, 1.00f);
+                colors[ImGuiCol_FrameBg]        = ImVec4(0.17f, 0.21f, 0.26f, 1.00f);
+                colors[ImGuiCol_FrameBgHovered] = ImVec4(0.25f, 0.31f, 0.39f, 1.00f);
+                colors[ImGuiCol_FrameBgActive]  = ImVec4(0.33f, 0.41f, 0.51f, 1.00f);
+                colors[ImGuiCol_Button]         = ImVec4(0.21f, 0.27f, 0.35f, 1.00f);
+                colors[ImGuiCol_ButtonHovered]  = ImVec4(0.37f, 0.52f, 0.70f, 1.00f);
+                colors[ImGuiCol_ButtonActive]   = ImVec4(0.29f, 0.43f, 0.61f, 1.00f);
+                colors[ImGuiCol_Header]         = ImVec4(0.27f, 0.35f, 0.45f, 0.95f);
+                colors[ImGuiCol_HeaderHovered]  = ImVec4(0.37f, 0.50f, 0.66f, 1.00f);
+                colors[ImGuiCol_HeaderActive]   = ImVec4(0.30f, 0.43f, 0.58f, 1.00f);
+                colors[ImGuiCol_CheckMark]      = ImVec4(0.40f, 0.66f, 0.95f, 1.00f);
+                colors[ImGuiCol_SliderGrab]     = ImVec4(0.40f, 0.66f, 0.95f, 1.00f);
+                colors[ImGuiCol_SliderGrabActive] = ImVec4(0.56f, 0.76f, 1.00f, 1.00f);
+                colors[ImGuiCol_TitleBg]        = ImVec4(0.12f, 0.15f, 0.20f, 1.00f);
+                colors[ImGuiCol_TitleBgActive]  = ImVec4(0.20f, 0.26f, 0.34f, 1.00f);
 
                 style.WindowRounding = 8.0f;
                 style.FrameRounding = 5.0f;
@@ -404,6 +405,14 @@ namespace
                 bool double_sided = false;
                 //自发光（按百分之一精度区分）
                 uint16_t emissive = 0;
+                //卡通着色覆盖
+                bool toon_override = false;
+                uint8_t toon_steps = 0;
+                uint8_t toon_rim = 0;
+                uint8_t toon_specular = 0;
+                uint8_t toon_shadow_tint_r = 0;
+                uint8_t toon_shadow_tint_g = 0;
+                uint8_t toon_shadow_tint_b = 0;
 
                 //相等比较
                 bool operator==(const material_key& other) const
@@ -411,7 +420,14 @@ namespace
                         return color == other.color && blend == other.blend
                                 && depth_write == other.depth_write
                                 && double_sided == other.double_sided
-                                && emissive == other.emissive;
+                                && emissive == other.emissive
+                                && toon_override == other.toon_override
+                                && toon_steps == other.toon_steps
+                                && toon_rim == other.toon_rim
+                                && toon_specular == other.toon_specular
+                                && toon_shadow_tint_r == other.toon_shadow_tint_r
+                                && toon_shadow_tint_g == other.toon_shadow_tint_g
+                                && toon_shadow_tint_b == other.toon_shadow_tint_b;
                 }
         };
 
@@ -426,12 +442,29 @@ namespace
                         value = value * 131u + static_cast<std::size_t>(key.depth_write);
                         value = value * 131u + static_cast<std::size_t>(key.double_sided);
                         value = value * 131u + key.emissive;
+                        value = value * 131u + static_cast<std::size_t>(key.toon_override);
+                        value = value * 131u + key.toon_steps;
+                        value = value * 131u + key.toon_rim;
+                        value = value * 131u + key.toon_specular;
+                        value = value * 131u + key.toon_shadow_tint_r;
+                        value = value * 131u + key.toon_shadow_tint_g;
+                        value = value * 131u + key.toon_shadow_tint_b;
                         return value;
                 }
         };
 
         //材质缓存
         std::unordered_map<material_key, engine::Material_Handle, material_key_hash> g_materials;
+
+        //后处理链：渲染目标（2 个）+ 后处理管线句柄
+        uint64_t g_render_target_a = 0;
+        uint64_t g_render_target_b = 0;
+        std::vector<uint64_t> g_post_pipelines;
+
+        //场景数据静态副本（运行期点光源更新时整包回灌）
+        engine::Camera_Data g_camera{};
+        engine::Light_Data g_light{};
+        engine::Fog_Data g_fog{};
 }
 
 //============================================================================
@@ -523,53 +556,149 @@ bool render_ctx::init(void)
         g_channel->draw_callback_set(on_ui_draw, nullptr);
         g_channel->event_callback_set(on_event, nullptr);
 
-        //场景基调：深蓝夜空 + 冷色主光 + 轻雾
-        engine::Camera_Data camera{};
-        camera.position[0] = 0.0f;
-        camera.position[1] = 900.0f;
-        camera.position[2] = 700.0f;
-        camera.target[0] = 0.0f;
-        camera.target[2] = 0.0f;
-        camera.fov = setting::camera_fov_deg * 0.017453292f;
-        camera.near_plane = 1.0f;
-        camera.far_plane = 4000.0f;
-        camera.clear_color[0] = 0.047f;
-        camera.clear_color[1] = 0.055f;
-        camera.clear_color[2] = 0.094f;
-        camera.clear_color[3] = 1.0f;
+        //场景基调：晴朗白天（蓝天空 + 中性阳光 + 冷色天光补光 + 淡蓝薄雾）
+        g_camera.position[0] = 0.0f;
+        g_camera.position[1] = 900.0f;
+        g_camera.position[2] = 700.0f;
+        g_camera.target[0] = 0.0f;
+        g_camera.target[2] = 0.0f;
+        g_camera.fov = setting::camera_fov_deg * 0.017453292f;
+        g_camera.near_plane = 1.0f;
+        g_camera.far_plane = 4000.0f;
+        g_camera.clear_color[0] = palette::sky_color[0];
+        g_camera.clear_color[1] = palette::sky_color[1];
+        g_camera.clear_color[2] = palette::sky_color[2];
+        g_camera.clear_color[3] = 1.0f;
 
-        engine::Light_Data light{};
-        light.direction[0] = -0.35f;
-        light.direction[1] = -1.0f;
-        light.direction[2] = -0.45f;
-        light.color[0] = 0.86f;
-        light.color[1] = 0.92f;
-        light.color[2] = 1.0f;
-        light.intensity = 1.0f;
-        light.ambient = 0.28f;
-        light.specular_intensity = 0.35f;
-        light.specular_shininess = 24.0f;
-
-        engine::Fog_Data fog{};
-        fog.color[0] = 0.047f;
-        fog.color[1] = 0.055f;
-        fog.color[2] = 0.094f;
-        fog.density = 0.0f;
-
-        g_renderer.scene_apply(camera, light, fog);
-        g_renderer.pbr_enable_set(true);
-        g_renderer.pbr_roughness_set(0.85f);
+        //主方向光：正午阳光，中性白略偏暖
+        g_light.direction[0] = -0.35f;
+        g_light.direction[1] = -1.0f;
+        g_light.direction[2] = -0.45f;
+        g_light.color[0] = palette::sun_color[0];
+        g_light.color[1] = palette::sun_color[1];
+        g_light.color[2] = palette::sun_color[2];
+        g_light.intensity = 0.70f;
+        g_light.ambient = 0.10f;
+        //镜面高光（适度提亮，不做金属化）
+        g_light.specular_intensity = 0.15f;
+        g_light.specular_shininess = 20.0f;
+        g_light.directional_specular = 0.7f;
+        //补光：天光蓝从背光侧打来，暗部偏冷不死黑
+        g_light.fill_direction[0] = 0.4f;
+        g_light.fill_direction[1] = -0.5f;
+        g_light.fill_direction[2] = 0.7f;
+        g_light.fill_color[0] = palette::fill_color[0];
+        g_light.fill_color[1] = palette::fill_color[1];
+        g_light.fill_color[2] = palette::fill_color[2];
+        g_light.fill_intensity = 0.10f;
+        g_light.fill_specular = 0.3f;
+        //半球环境光：天空冷蓝 ↔ 地面土色 渐变（保住地面固有色）
+        g_light.ambient_color[0] = palette::ambient_sky[0];
+        g_light.ambient_color[1] = palette::ambient_sky[1];
+        g_light.ambient_color[2] = palette::ambient_sky[2];
+        g_light.ambient_ground[0] = palette::ambient_ground[0];
+        g_light.ambient_ground[1] = palette::ambient_ground[1];
+        g_light.ambient_ground[2] = palette::ambient_ground[2];
+        g_light.ambient_hemisphere = 0.10f;
+        //方向光阴影：双级级联（暖阳阴影柔和，不死黑）
+        g_light.shadow_enabled = 1;
+        g_light.shadow_bias = 0.008f;
+        g_light.shadow_softness = 0.45f;
+        g_light.shadow_strength = 0.62f;
+        g_light.shadow_resolution = 1024;
         /*
-        方向光阴影（渲染核心）在本作场景下不启用
-        原因：核心的单级阴影把光源机位固定在原点、正交范围固定、深度跨度按默认 59 写死，
-        且所有非文字绘制项一律投影（没有逐对象“是否投影”控制）；
-        本作地图 6400×3600、相机跟随玩家，阴影会在原地抖动并随相机移动闪断。
-        画面上的接地感改由表现层自绘的贴地暗盘承担（见 渲染器.cpp 的 draw_contact_shadows）。
+        点光源三盏（运行期位置由 render_ctx::point_light_update 跟进）：
+        [0] 玩家跟随光（中性暖白，只做体积提亮，不为地面染色）
+        [1] 首领跟随光（红橙，危险氛围；无首领时停在场景中心上方）
+        [2] 场景补光（冷白，照亮画面暗角）
         */
-        g_renderer.shadow_enable_set(false);
+        g_light.point_count = 3;
+        g_light.point_position[0][0] = 0.0f;
+        g_light.point_position[0][1] = 40.0f;
+        g_light.point_position[0][2] = 0.0f;
+        g_light.point_color[0][0] = 1.00f;
+        g_light.point_color[0][1] = 0.95f;
+        g_light.point_color[0][2] = 0.86f;
+        g_light.point_radius[0] = 140.0f;
+        g_light.point_intensity[0] = 0.55f;
+        g_light.point_attenuation[0] = 1;
+        g_light.point_specular[0] = 0.6f;
+        g_light.point_shininess[0] = 32.0f;
+        g_light.point_position[1][0] = 0.0f;
+        g_light.point_position[1][1] = 90.0f;
+        g_light.point_position[1][2] = 0.0f;
+        g_light.point_color[1][0] = 1.00f;
+        g_light.point_color[1][1] = 0.70f;
+        g_light.point_color[1][2] = 0.60f;
+        g_light.point_radius[1] = 220.0f;
+        g_light.point_intensity[1] = 0.65f;
+        g_light.point_attenuation[1] = 1;
+        g_light.point_specular[1] = 0.5f;
+        g_light.point_shininess[1] = 32.0f;
+        g_light.point_position[2][0] = -160.0f;
+        g_light.point_position[2][1] = 70.0f;
+        g_light.point_position[2][2] = -120.0f;
+        g_light.point_color[2][0] = 0.86f;
+        g_light.point_color[2][1] = 0.91f;
+        g_light.point_color[2][2] = 1.00f;
+        g_light.point_radius[2] = 200.0f;
+        g_light.point_intensity[2] = 0.35f;
+        g_light.point_attenuation[2] = 1;
+        g_light.point_specular[2] = 0.4f;
+        g_light.point_shininess[2] = 32.0f;
 
-        //距离雾：远处地表向背景色淡出，增强纵深（近距离几乎无影响）
-        g_renderer.fog_exp2_set(fog.color, 0.00035f, 400.0f);
+        g_fog.color[0] = palette::fog_color[0];
+        g_fog.color[1] = palette::fog_color[1];
+        g_fog.color[2] = palette::fog_color[2];
+        g_fog.density = 0.0f;
+
+        g_renderer.scene_apply(g_camera, g_light, g_fog);
+        //PBR：全局开启，粗糙度适中、金属度弱量让宝石类显金属
+        g_renderer.pbr_enable_set(true);
+        g_renderer.pbr_roughness_set(0.50f);
+        g_renderer.pbr_metallic_set(0.18f);
+        g_renderer.shadow_enable_set(true);
+        g_renderer.shadow_cascade_set(2, 3.0f, 600.0f);
+        g_renderer.shadow_bias_set(0.010f);
+        g_renderer.shadow_softness_set(0.45f);
+        g_renderer.shadow_strength_set(0.62f);
+        //阴影用双级级联（光源跟相机走），单级 shadow_range_set 不再生效
+
+        //距离雾：关闭（雾会让整个画面发灰，本作不需要纵深雾化）
+        g_renderer.fog_exp2_set(g_fog.color, 0.0f, 400.0f);
+        //反向外扩描边：中性深灰 1.2‰ 宽（卡通描边，不染暖色）
+        const float outline_color[3] = { palette::outline_color[0],
+                palette::outline_color[1], palette::outline_color[2] };
+        g_renderer.outline_set(0.012f, outline_color);
+        //Bloom 泛光参数（阈值高、强度收敛，只让真发光体起辉）
+        g_renderer.bloom_param_set(1.00f, 0.10f, 0.40f);
+
+        //后处理链：创建 2 个离屏渲染目标 + 加载 4 级后处理管线
+        //链序：亮度阈值(Bloom提取) → 泛光叠加 → 色调映射(HDR→LDR) → 暗角柔化
+        uint32_t rt_w = 1280;
+        uint32_t rt_h = 720;
+        if (!g_renderer.render_target_create(g_render_target_a, rt_w, rt_h))
+                return false;
+        if (!g_renderer.render_target_create(g_render_target_b, rt_w, rt_h))
+        {
+                g_renderer.render_target_destroy(g_render_target_a);
+                g_render_target_a = 0;
+                return false;
+        }
+        //加载每级后处理管线（共用 后处理.vert，Opaque 覆盖全屏）
+        auto load_post = [&](const std::string& frag) -> uint64_t {
+                uint64_t h = 0;
+                g_renderer.pipeline_load(h, "后处理.vert.spv", frag, engine::Blend_Mode::Opaque);
+                return h;
+        };
+        g_post_pipelines.push_back(load_post("亮度阈值.frag.spv"));
+        g_post_pipelines.push_back(load_post("泛光叠加.frag.spv"));
+        g_post_pipelines.push_back(load_post("色调映射.frag.spv"));
+        g_post_pipelines.push_back(load_post("暗角.frag.spv"));
+        //设置链
+        uint64_t targets[2] = { g_render_target_a, g_render_target_b };
+        g_renderer.render_target_present_chain_set(targets, 2);
+        g_renderer.post_chain_set(g_post_pipelines.data(), static_cast<uint32_t>(g_post_pipelines.size()));
 
         //全屏设置（窗口已创建，非全屏时再按档位设尺寸）
         //此处临时置就绪标记，使 apply_window 不被前置检查拦下（失败路径均已提前返回）
@@ -612,6 +741,15 @@ void render_ctx::shutdown(void)
         g_mesh_ground = 0;
         g_mesh_blade = 0;
         g_mesh_quad = 0;
+
+        //销毁后处理链资源（先清链，再依次销毁管线与渲染目标）
+        g_renderer.post_chain_set(nullptr, 0);
+        g_renderer.render_target_present_chain_set(nullptr, 0);
+        for (auto pipe : g_post_pipelines)
+                g_renderer.pipeline_unload(pipe);
+        g_post_pipelines.clear();
+        if (g_render_target_a) { g_renderer.render_target_destroy(g_render_target_a); g_render_target_a = 0; }
+        if (g_render_target_b) { g_renderer.render_target_destroy(g_render_target_b); g_render_target_b = 0; }
 
         g_renderer.shutdown();
         g_channel = nullptr;
@@ -707,6 +845,19 @@ void render_ctx::apply_window(void)
 void render_ctx::ui_draw_set(std::function<void()> callback)
 {
         g_ui_draw = std::move(callback);
+}
+
+void render_ctx::point_light_update(int index, float x, float y, float z)
+{
+        //未初始化或索引越界则忽略
+        if (!g_ready || index < 0 || index >= g_light.point_count)
+                return;
+
+        //更新目标点光源位置并整包回灌场景数据
+        g_light.point_position[index][0] = x;
+        g_light.point_position[index][1] = y;
+        g_light.point_position[index][2] = z;
+        g_renderer.scene_apply(g_camera, g_light, g_fog);
 }
 
 //============================================================================
@@ -831,7 +982,9 @@ engine::Mesh_Handle render_ctx::mesh_quad(void)
 }
 
 engine::Material_Handle render_ctx::material_get(const Color& color, bool additive,
-        bool depth_write, float emissive, bool double_sided)
+        bool depth_write, float emissive, bool double_sided,
+        bool toon_override, float toon_steps, float toon_rim, float toon_specular,
+        const float toon_shadow_tint[3])
 {
         //未初始化返回 0
         if (!g_ready)
@@ -847,6 +1000,26 @@ engine::Material_Handle render_ctx::material_get(const Color& color, bool additi
         if (color.a > 0 && quantized_alpha == 0)
                 quantized_alpha = 16;
         const Color adjusted{ color.r, color.g, color.b, quantized_alpha };
+
+        /*
+        默认卡通着色：
+        不透明、非加法的材质若调用方未显式指定 toon 参数，则统一启用三色阶卡通着色
+        （描边光 + 弱高光）。表现层大量实体部件都是这种材质，
+        若逐个调用点传参，既啰嗦又容易漏，故在材质封装层做统一默认值。
+        加法光晕与半透明批次保持原样（它们本就是发光叠加，不需要色阶）
+        */
+        //双面薄片（草叶 / 花瓣）不参与自动卡通：薄片边缘光会整片发白
+        if (!additive && !double_sided && adjusted.a >= 255u && !toon_override)
+        {
+                toon_override = true;
+                if (toon_steps <= 0.0f)
+                        toon_steps = 3.0f;
+                if (toon_rim <= 0.0f)
+                        toon_rim = 0.08f;
+                if (toon_specular <= 0.0f)
+                        toon_specular = 0.04f;
+        }
+
         key.color = (static_cast<uint32_t>(adjusted.r) << 24)
                 | (static_cast<uint32_t>(adjusted.g) << 16)
                 | (static_cast<uint32_t>(adjusted.b) << 8)
@@ -855,6 +1028,22 @@ engine::Material_Handle render_ctx::material_get(const Color& color, bool additi
         key.depth_write = depth_write;
         key.double_sided = double_sided;
         key.emissive = static_cast<uint16_t>(emissive * 100.0f);
+        //卡通着色参数（量化到 uint8 存储）
+        key.toon_override = toon_override;
+        key.toon_steps = static_cast<uint8_t>(toon_steps * 32.0f);
+        key.toon_rim = static_cast<uint8_t>(toon_rim * 255.0f);
+        key.toon_specular = static_cast<uint8_t>(toon_specular * 255.0f);
+        //暗部色调：无传入时用恒等 1,1,1
+        float tint_r = 1.0f, tint_g = 1.0f, tint_b = 1.0f;
+        if (toon_shadow_tint != nullptr)
+        {
+                tint_r = toon_shadow_tint[0];
+                tint_g = toon_shadow_tint[1];
+                tint_b = toon_shadow_tint[2];
+        }
+        key.toon_shadow_tint_r = static_cast<uint8_t>(tint_r * 255.0f);
+        key.toon_shadow_tint_g = static_cast<uint8_t>(tint_g * 255.0f);
+        key.toon_shadow_tint_b = static_cast<uint8_t>(tint_b * 255.0f);
 
         //命中缓存直接返回
         const auto found = g_materials.find(key);
@@ -891,6 +1080,14 @@ engine::Material_Handle render_ctx::material_get(const Color& color, bool additi
         data.emissive = emissive;
         data.depth_write = depth_write;
         data.double_sided = double_sided;
+        //卡通着色覆盖（材质级，不影响其他材质）
+        data.toon_override = toon_override;
+        data.toon_steps = toon_steps;
+        data.toon_rim = toon_rim;
+        data.toon_specular = toon_specular;
+        data.toon_shadow_tint[0] = tint_r;
+        data.toon_shadow_tint[1] = tint_g;
+        data.toon_shadow_tint[2] = tint_b;
 
         engine::Material_Handle handle = 0;
         if (!g_renderer.material_load(handle, data))

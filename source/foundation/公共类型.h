@@ -2,6 +2,16 @@
 #define 星屑弹幕_公共类型_H
 
 #include "前置头文件包含.h"
+#include "Common/事件词汇.h"
+
+/*
+Windows SDK 的 rpcndr.h 把 small 定义为 char 宏，
+与下方掉落物档位枚举值 drop_kind::small 冲突，
+故在预编译头之后解除该宏（本工程不使用 MIDL 的 small 类型）。
+*/
+#ifdef small
+#undef small
+#endif
 
 /*
 公共类型
@@ -245,38 +255,8 @@ namespace Stardust_Barrage
 
         //========================================================================
         // 五、事件协议常量
-        //    事件以 category + tag 定位，载荷置于 Event::config（json）
+        //    事件类别、标签与载荷字段名统一见 foundation/Common/事件词汇.h
         //========================================================================
-
-        //事件大类
-        inline constexpr const char* event_category_combat = "Combat";
-        //成长事件大类（升级、拾取）
-        inline constexpr const char* event_category_progression = "Progression";
-        //配置事件大类（引擎 Config_Loader 固定在 "Config" 下派发）
-        inline constexpr const char* event_category_config = "Config";
-
-        //命中事件标签（载荷：damage / target / target_kind）
-        inline constexpr const char* event_tag_hit = "Hit";
-        //死亡事件标签（载荷：target / target_kind / score / pos_x / pos_y）
-        inline constexpr const char* event_tag_death = "Death";
-        //波次事件标签（载荷：wave / rate）
-        inline constexpr const char* event_tag_wave = "Wave";
-        //玩家受击事件标签（载荷：hp / max_hp）
-        inline constexpr const char* event_tag_hurt = "Hurt";
-        //玩家出膛事件标签（载荷：pos_x / pos_y / aim_x / aim_y；表现层据此生成枪口迸发）
-        inline constexpr const char* event_tag_fire = "Fire";
-
-        //升级事件标签（载荷：level / level_up_total；表现层据此放升级光环）
-        inline constexpr const char* event_tag_level_up = "LevelUp";
-        //拾取事件标签（载荷：xp / total；保留给后续表现扩展）
-        inline constexpr const char* event_tag_pickup = "Pickup";
-        //首领出场事件标签（载荷：hp / max_hp；表现层据此做出场冲击）
-        inline constexpr const char* event_tag_boss_spawn = "BossSpawn";
-        //首领阶段切换事件标签（载荷：phase / hp_ratio；表现层据此做阶段扩散环）
-        inline constexpr const char* event_tag_boss_phase = "BossPhase";
-
-        //配置装载事件标签（载荷：即配置文件 JSON 本体）
-        inline constexpr const char* event_tag_load = "Load";
 }
 
 #endif

@@ -7,14 +7,14 @@
 #
 # 依赖（全部为项目内冻结副本，位于 external/）：
 #   <1>silver_era：白银纪元引擎三层已构建产物（x64-Release）
-#       - EngineCore.lib / EngineSystem.lib / RendererCore.lib
+#       - EngineFoundation.lib / EngineSystem.lib / EngineRenderer.lib
 #       - include/：三层对外头快照合并（与静态库同版次）
 #       - third_party/：Json / glfw / bullet3 / Sol2 / Lua / SDL3 / VMA / Vulkan 头与导入库
 #       - shaders/：渲染层 SPIR-V（随可执行文件同目录部署）
 #   <2>Dear_ImGui：ImGui 核心 + SDL3 / Vulkan 后端（与依赖库 Test 层同一份副本）
 #
 # 说明：
-#   - raylib / raygui 已整体移除，呈现层改走 RendererCore + Dear ImGui
+#   - raylib / raygui 已整体移除，呈现层改走 EngineRenderer + Dear ImGui
 #   - 静态库为 Release（/MD）产物，故本作统一取 MultiThreadedDLL
 # =============================================================================
 
@@ -43,10 +43,10 @@ endif()
 set(SILVER_ERA_ROOT "${CMAKE_SOURCE_DIR}/external/silver_era")
 set(IMGUI_ROOT "${CMAKE_SOURCE_DIR}/external/Dear_ImGui")
 
-if(NOT EXISTS "${SILVER_ERA_ROOT}/lib/RendererCore.lib")
-        message(FATAL_ERROR "未找到依赖库渲染核心：${SILVER_ERA_ROOT}/lib/RendererCore.lib")
+if(NOT EXISTS "${SILVER_ERA_ROOT}/lib/EngineRenderer.lib")
+        message(FATAL_ERROR "未找到依赖库渲染核心：${SILVER_ERA_ROOT}/lib/EngineRenderer.lib")
 endif()
-if(NOT EXISTS "${SILVER_ERA_ROOT}/include/Engine/EngineSystem/src/core/Renderer/src/render/Renderer/渲染器.h")
+if(NOT EXISTS "${SILVER_ERA_ROOT}/include/Engine/EngineRenderer/src/render/Renderer/渲染器.h")
         message(FATAL_ERROR "未找到依赖库头快照：${SILVER_ERA_ROOT}/include")
 endif()
 if(NOT EXISTS "${IMGUI_ROOT}/imgui/imgui.cpp")
@@ -57,17 +57,17 @@ endif()
 # 三、依赖库导入目标
 # -----------------------------------------------------------------------------
 
-add_library(EngineCore STATIC IMPORTED GLOBAL)
-set_target_properties(EngineCore PROPERTIES
-        IMPORTED_LOCATION "${SILVER_ERA_ROOT}/lib/EngineCore.lib")
+add_library(EngineFoundation STATIC IMPORTED GLOBAL)
+set_target_properties(EngineFoundation PROPERTIES
+        IMPORTED_LOCATION "${SILVER_ERA_ROOT}/lib/EngineFoundation.lib")
 
 add_library(EngineSystem STATIC IMPORTED GLOBAL)
 set_target_properties(EngineSystem PROPERTIES
         IMPORTED_LOCATION "${SILVER_ERA_ROOT}/lib/EngineSystem.lib")
 
-add_library(RendererCore STATIC IMPORTED GLOBAL)
-set_target_properties(RendererCore PROPERTIES
-        IMPORTED_LOCATION "${SILVER_ERA_ROOT}/lib/RendererCore.lib")
+add_library(EngineRenderer STATIC IMPORTED GLOBAL)
+set_target_properties(EngineRenderer PROPERTIES
+        IMPORTED_LOCATION "${SILVER_ERA_ROOT}/lib/EngineRenderer.lib")
 
 # 三层公共包含目录（合并后的头快照 + 第三方头）
 set(SILVER_ERA_INC
@@ -112,7 +112,7 @@ target_include_directories(StardustImGui PUBLIC
 )
 target_compile_definitions(StardustImGui PUBLIC GLFW_STATIC)
 target_compile_options(StardustImGui PRIVATE /utf-8)
-target_link_libraries(StardustImGui PUBLIC RendererCore ${SILVER_ERA_THIRD_LIBS} ${SILVER_ERA_SYS_LIBS})
+target_link_libraries(StardustImGui PUBLIC EngineRenderer ${SILVER_ERA_THIRD_LIBS} ${SILVER_ERA_SYS_LIBS})
 
 # -----------------------------------------------------------------------------
 # 五、本作源码（按架构分层逐层列明）
@@ -193,8 +193,8 @@ target_compile_definitions(stardust_barrage PRIVATE _CRT_SECURE_NO_WARNINGS GLFW
 target_link_libraries(stardust_barrage PRIVATE
         StardustImGui
         EngineSystem
-        EngineCore
-        RendererCore
+        EngineFoundation
+        EngineRenderer
         ${SILVER_ERA_THIRD_LIBS}
         ${SILVER_ERA_SYS_LIBS}
 )
@@ -219,7 +219,7 @@ foreach(config_name Debug Release MinSizeRel RelWithDebInfo)
         endif()
 endforeach()
 
-# 着色器：每次构建后覆盖，保证与 RendererCore.lib 同版次
+# 着色器：每次构建后覆盖，保证与 EngineRenderer.lib 同版次
 add_custom_command(TARGET stardust_barrage POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_directory
                 "${SILVER_ERA_ROOT}/shaders"

@@ -329,11 +329,11 @@ namespace Stardust_Barrage::config
                 loader_holder->attach();
 
                 //<5>投递可信根：登记 assets/config 下的索引目录与配置目录
-                shared_ptr<engine::Event> root = node_holder->build_event("Believed_Root", "Load");
+                shared_ptr<engine::Event> root = node_holder->build_event(event_category_believed_root, event_tag_load);
                 if (root != nullptr)
                 {
-                        root->config["route"] = string(settings_route_dir);
-                        root->config["config"] = string(settings_config_dir);
+                        root->config[event_field_route] = string(settings_route_dir);
+                        root->config[event_field_config] = string(settings_config_dir);
                         node_holder->send(root);
                 }
 

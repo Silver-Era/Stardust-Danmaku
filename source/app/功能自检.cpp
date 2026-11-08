@@ -1,4 +1,4 @@
-﻿#include "功能自检.h"
+﻿﻿#include "功能自检.h"
 #include "公共类型.h"
 #include "常量表.h"
 #include "设置数据.h"
@@ -98,8 +98,8 @@ namespace
                         event_tag_death);
                 if (death == nullptr)
                         return false;
-                death->config["target_kind"] = "elite";
-                death->config["score"] = setting::elite_score;
+                death->config[event_field_target_kind] = "elite";
+                death->config[event_field_score] = setting::elite_score;
                 bool sent_death = combat.send(death);
 
                 //玩家受击事件
@@ -761,11 +761,7 @@ namespace
                 //弹道须指向玩家：玩家在原点、射手在 +X，故速度的 x 分量应为负
                 bool aim_ok = false;
                 for (projectile& p : store.projectiles())
-                {
-                        if (!p.valid())
-                                continue;
                         aim_ok = (p.vel.x < 0.0f) && (p.owner == bullet_owner::enemy);
-                }
 
                 //---------- 自爆兵：贴到玩家身上即爆 ----------
                 Entity_Store blast_store;
@@ -881,8 +877,8 @@ namespace
                         if (evt == nullptr)
                                 return false;
 
-                        evt->config["target_kind"] = "normal";
-                        evt->config["score"] = base;
+                        evt->config[event_field_target_kind] = "normal";
+                        evt->config[event_field_score] = base;
 
                         if (!sender.send(evt))
                                 return false;
@@ -902,8 +898,8 @@ namespace
                         event_tag_death);
                 if (again == nullptr)
                         return false;
-                again->config["target_kind"] = "normal";
-                again->config["score"] = base;
+                again->config[event_field_target_kind] = "normal";
+                again->config[event_field_score] = base;
                 sender.send(again);
 
                 bool restart_ok = (board.combo() == 1);

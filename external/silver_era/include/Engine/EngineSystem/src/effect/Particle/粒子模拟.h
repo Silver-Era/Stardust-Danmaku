@@ -1,10 +1,10 @@
 #pragma once
 //预编译头
-#include "Engine/EngineSystem/src/core/Renderer/common/前置头文件包含.h"
+#include "Engine/EngineRenderer/common/前置头文件包含.h"
 //渲染器门面（只做 GPU 上传与 billboard 绘制登记）
-#include "Engine/EngineSystem/src/core/Renderer/src/render/Renderer/渲染器.h"
-//粒子池与模拟语义（已下沉到 EngineCore）
-#include "Engine/EngineCore/src/core/effect/粒子系统.h"
+#include "Engine/EngineRenderer/src/render/Renderer/渲染器.h"
+//粒子池与模拟语义（已下沉到 EngineFoundation）
+#include "Engine/EngineFoundation/src/core/effect/粒子系统.h"
 
 //数学
 #include <cmath>

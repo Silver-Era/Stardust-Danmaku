@@ -56,18 +56,10 @@ void Stardust_Barrage::advance_play_frame(World& world, Entity_Store& store,
         world.frame_begin();
 
         for (enemy& foe : store.enemies())
-        {
-                if (!foe.valid())
-                        continue;
                 world.insert_enemy(static_cast<uint32_t>(foe.ID()), foe.pos);
-        }
 
         for (projectile& shot : store.projectiles())
-        {
-                if (!shot.valid())
-                        continue;
                 world.insert_projectile(static_cast<uint32_t>(shot.ID()), shot.pos);
-        }
 
         //----- <7> 战斗结算 -----
         combat.resolve(world, store);

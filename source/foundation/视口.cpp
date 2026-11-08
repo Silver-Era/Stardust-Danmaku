@@ -17,7 +17,7 @@
 //SDL3 仅用于查询显示器可用范围与窗口摆放（窗口设置对话框的口径）
 #include <SDL3/SDL.h>
 //渲染层 UI 通道（取渲染层自建的 SDL 窗口，用于居中与夹取）
-#include "Engine/EngineSystem/src/core/Renderer/src/render/Renderer/渲染器_UI通道.h"
+#include "Engine/EngineRenderer/src/render/Renderer/渲染器_UI通道.h"
 
 using namespace Stardust_Barrage;
 

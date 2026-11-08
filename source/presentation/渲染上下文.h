@@ -52,6 +52,8 @@ namespace Stardust_Barrage::render_ctx
         void apply_window(void);
         //注册每帧 UI 绘制回调（在渲染层场景 pass 结束后、呈现转换前调用）
         void ui_draw_set(std::function<void()> callback);
+        //运行期更新点光源位置（index 越界忽略；玩家 / 首领跟随光由渲染层每帧调用）
+        void point_light_update(int index, float x, float y, float z);
 
         //========================================================================
         // 二、输入（由渲染层 SDL 事件泵驱动）
@@ -97,8 +99,12 @@ namespace Stardust_Barrage::render_ctx
         engine::Mesh_Handle mesh_quad(void);
 
         //按颜色与混合档取材质（缓存；depth_write 关闭时只写颜色）
+        //toon_override=true 时启用材质级卡通着色覆盖（仅影响当前材质）
         engine::Material_Handle material_get(const Color& color, bool additive = false,
-                bool depth_write = true, float emissive = 0.0f, bool double_sided = false);
+                bool depth_write = true, float emissive = 0.0f, bool double_sided = false,
+                bool toon_override = false, float toon_steps = 0.0f,
+                float toon_rim = 0.0f, float toon_specular = 0.0f,
+                const float toon_shadow_tint[3] = nullptr);
 
         //登记单个网格绘制（transform 为列主序 16 浮点，nullptr 表示单位矩阵）
         void draw(engine::Mesh_Handle mesh, engine::Material_Handle material, const float* transform);
