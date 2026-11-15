@@ -1,4 +1,4 @@
-﻿﻿#include "前置头文件包含.h"
+﻿#include "前置头文件包含.h"
 #include "公共类型.h"
 #include "常量表.h"
 #include "设置数据.h"

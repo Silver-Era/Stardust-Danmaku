@@ -1,4 +1,4 @@
-﻿﻿#ifndef 星屑弹幕_渲染器_H
+﻿#ifndef 星屑弹幕_渲染器_H
 #define 星屑弹幕_渲染器_H
 
 #include "../foundation/前置头文件包含.h"

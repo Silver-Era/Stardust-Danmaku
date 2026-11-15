@@ -1,4 +1,4 @@
-﻿﻿#include "特效.h"
+﻿#include "特效.h"
 #include "常量表.h"
 #include "配色.h"
 #include "设置数据.h"

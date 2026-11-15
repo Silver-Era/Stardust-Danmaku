@@ -1,4 +1,4 @@
-﻿﻿#include "功能自检.h"
+﻿#include "功能自检.h"
 #include "公共类型.h"
 #include "常量表.h"
 #include "设置数据.h"
