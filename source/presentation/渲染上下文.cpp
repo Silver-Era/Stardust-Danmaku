@@ -500,7 +500,7 @@ bool render_ctx::init(void)
                 return false;
 
         //取 UI 通道
-        g_channel = g_renderer.ui_channel();
+        g_channel = g_renderer.ui().ui_channel();
         if (g_channel == nullptr || !g_channel->valid())
         {
                 g_renderer.shutdown();
@@ -652,43 +652,43 @@ bool render_ctx::init(void)
         g_fog.color[2] = palette::fog_color[2];
         g_fog.density = 0.0f;
 
-        g_renderer.scene_apply(g_camera, g_light, g_fog);
+        g_renderer.scene().scene_apply(g_camera, g_light, g_fog);
         //PBR：全局开启，粗糙度适中、金属度弱量让宝石类显金属
-        g_renderer.pbr_enable_set(true);
-        g_renderer.pbr_roughness_set(0.50f);
-        g_renderer.pbr_metallic_set(0.18f);
-        g_renderer.shadow_enable_set(true);
-        g_renderer.shadow_cascade_set(2, 3.0f, 600.0f);
-        g_renderer.shadow_bias_set(0.010f);
-        g_renderer.shadow_softness_set(0.45f);
-        g_renderer.shadow_strength_set(0.62f);
+        g_renderer.scene().pbr_enable_set(true);
+        g_renderer.scene().pbr_roughness_set(0.50f);
+        g_renderer.scene().pbr_metallic_set(0.18f);
+        g_renderer.scene().shadow_enable_set(true);
+        g_renderer.scene().shadow_cascade_set(2, 3.0f, 600.0f);
+        g_renderer.scene().shadow_bias_set(0.010f);
+        g_renderer.scene().shadow_softness_set(0.45f);
+        g_renderer.scene().shadow_strength_set(0.62f);
         //阴影用双级级联（光源跟相机走），单级 shadow_range_set 不再生效
 
         //距离雾：关闭（雾会让整个画面发灰，本作不需要纵深雾化）
-        g_renderer.fog_exp2_set(g_fog.color, 0.0f, 400.0f);
+        g_renderer.scene().fog_exp2_set(g_fog.color, 0.0f, 400.0f);
         //反向外扩描边：中性深灰 1.2‰ 宽（卡通描边，不染暖色）
         const float outline_color[3] = { palette::outline_color[0],
                 palette::outline_color[1], palette::outline_color[2] };
-        g_renderer.outline_set(0.012f, outline_color);
+        g_renderer.scene().outline_set(0.012f, outline_color);
         //Bloom 泛光参数（阈值高、强度收敛，只让真发光体起辉）
-        g_renderer.bloom_param_set(1.00f, 0.10f, 0.40f);
+        g_renderer.device().bloom_param_set(1.00f, 0.10f, 0.40f);
 
         //后处理链：创建 2 个离屏渲染目标 + 加载 4 级后处理管线
         //链序：亮度阈值(Bloom提取) → 泛光叠加 → 色调映射(HDR→LDR) → 暗角柔化
         uint32_t rt_w = 1280;
         uint32_t rt_h = 720;
-        if (!g_renderer.render_target_create(g_render_target_a, rt_w, rt_h))
+        if (!g_renderer.resource().render_target_create(g_render_target_a, rt_w, rt_h))
                 return false;
-        if (!g_renderer.render_target_create(g_render_target_b, rt_w, rt_h))
+        if (!g_renderer.resource().render_target_create(g_render_target_b, rt_w, rt_h))
         {
-                g_renderer.render_target_destroy(g_render_target_a);
+                g_renderer.resource().render_target_destroy(g_render_target_a);
                 g_render_target_a = 0;
                 return false;
         }
         //加载每级后处理管线（共用 后处理.vert，Opaque 覆盖全屏）
         auto load_post = [&](const std::string& frag) -> uint64_t {
                 uint64_t h = 0;
-                g_renderer.pipeline_load(h, "后处理.vert.spv", frag, engine::Blend_Mode::Opaque);
+                g_renderer.resource().pipeline_load(h, "后处理.vert.spv", frag, engine::Blend_Mode::Opaque);
                 return h;
         };
         g_post_pipelines.push_back(load_post("亮度阈值.frag.spv"));
@@ -697,8 +697,8 @@ bool render_ctx::init(void)
         g_post_pipelines.push_back(load_post("暗角.frag.spv"));
         //设置链
         uint64_t targets[2] = { g_render_target_a, g_render_target_b };
-        g_renderer.render_target_present_chain_set(targets, 2);
-        g_renderer.post_chain_set(g_post_pipelines.data(), static_cast<uint32_t>(g_post_pipelines.size()));
+        g_renderer.device().render_target_present_chain_set(targets, 2);
+        g_renderer.device().post_chain_set(g_post_pipelines.data(), static_cast<uint32_t>(g_post_pipelines.size()));
 
         //全屏设置（窗口已创建，非全屏时再按档位设尺寸）
         //此处临时置就绪标记，使 apply_window 不被前置检查拦下（失败路径均已提前返回）
@@ -743,13 +743,13 @@ void render_ctx::shutdown(void)
         g_mesh_quad = 0;
 
         //销毁后处理链资源（先清链，再依次销毁管线与渲染目标）
-        g_renderer.post_chain_set(nullptr, 0);
-        g_renderer.render_target_present_chain_set(nullptr, 0);
+        g_renderer.device().post_chain_set(nullptr, 0);
+        g_renderer.device().render_target_present_chain_set(nullptr, 0);
         for (auto pipe : g_post_pipelines)
-                g_renderer.pipeline_unload(pipe);
+                g_renderer.resource().pipeline_unload(pipe);
         g_post_pipelines.clear();
-        if (g_render_target_a) { g_renderer.render_target_destroy(g_render_target_a); g_render_target_a = 0; }
-        if (g_render_target_b) { g_renderer.render_target_destroy(g_render_target_b); g_render_target_b = 0; }
+        if (g_render_target_a) { g_renderer.resource().render_target_destroy(g_render_target_a); g_render_target_a = 0; }
+        if (g_render_target_b) { g_renderer.resource().render_target_destroy(g_render_target_b); g_render_target_b = 0; }
 
         g_renderer.shutdown();
         g_channel = nullptr;
@@ -808,13 +808,13 @@ float render_ctx::dt(void)
 int render_ctx::width(void)
 {
         //未初始化返回设计宽
-        return g_ready ? static_cast<int>(g_renderer.extent_width()) : setting::design_width;
+        return g_ready ? static_cast<int>(g_renderer.device().extent_width()) : setting::design_width;
 }
 
 int render_ctx::height(void)
 {
         //未初始化返回设计高
-        return g_ready ? static_cast<int>(g_renderer.extent_height()) : setting::design_height;
+        return g_ready ? static_cast<int>(g_renderer.device().extent_height()) : setting::design_height;
 }
 
 float render_ctx::scale(void)
@@ -830,7 +830,7 @@ void render_ctx::apply_window(void)
         const config::window_setting& window = config::get().window;
 
         //全屏状态对齐
-        g_renderer.window_fullscreen_set(window.fullscreen);
+        g_renderer.device().window_fullscreen_set(window.fullscreen);
 
         //非全屏时套用分辨率档位
         if (!window.fullscreen)
@@ -838,7 +838,7 @@ void render_ctx::apply_window(void)
                 uint32_t width = 1280;
                 uint32_t height = 720;
                 initial_window_size(width, height);
-                g_renderer.window_size_set(width, height);
+                g_renderer.device().window_size_set(width, height);
         }
 }
 
@@ -857,7 +857,7 @@ void render_ctx::point_light_update(int index, float x, float y, float z)
         g_light.point_position[index][0] = x;
         g_light.point_position[index][1] = y;
         g_light.point_position[index][2] = z;
-        g_renderer.scene_apply(g_camera, g_light, g_fog);
+        g_renderer.scene().scene_apply(g_camera, g_light, g_fog);
 }
 
 //============================================================================
@@ -914,70 +914,70 @@ engine::Mesh_Handle render_ctx::mesh_cube(void)
 {
         //惰性加载
         if (g_mesh_cube == 0 && g_ready)
-                g_renderer.mesh_cube_load(g_mesh_cube, 1.0f);
+                g_renderer.resource().mesh_cube_load(g_mesh_cube, 1.0f);
         return g_mesh_cube;
 }
 
 engine::Mesh_Handle render_ctx::mesh_sphere(void)
 {
         if (g_mesh_sphere == 0 && g_ready)
-                g_renderer.mesh_sphere_load(g_mesh_sphere, 1.0f, 24, 16);
+                g_renderer.resource().mesh_sphere_load(g_mesh_sphere, 1.0f, 24, 16);
         return g_mesh_sphere;
 }
 
 engine::Mesh_Handle render_ctx::mesh_cylinder(void)
 {
         if (g_mesh_cylinder == 0 && g_ready)
-                g_renderer.mesh_cylinder_load(g_mesh_cylinder, 1.0f, 1.0f, 20);
+                g_renderer.resource().mesh_cylinder_load(g_mesh_cylinder, 1.0f, 1.0f, 20);
         return g_mesh_cylinder;
 }
 
 engine::Mesh_Handle render_ctx::mesh_cone(void)
 {
         if (g_mesh_cone == 0 && g_ready)
-                g_renderer.mesh_cone_load(g_mesh_cone, 1.0f, 1.0f, 20);
+                g_renderer.resource().mesh_cone_load(g_mesh_cone, 1.0f, 1.0f, 20);
         return g_mesh_cone;
 }
 
 engine::Mesh_Handle render_ctx::mesh_octahedron(void)
 {
         if (g_mesh_octahedron == 0 && g_ready)
-                g_renderer.mesh_load(g_mesh_octahedron, build_octahedron());
+                g_renderer.resource().mesh_load(g_mesh_octahedron, build_octahedron());
         return g_mesh_octahedron;
 }
 
 engine::Mesh_Handle render_ctx::mesh_disc(void)
 {
         if (g_mesh_disc == 0 && g_ready)
-                g_renderer.mesh_disc_load(g_mesh_disc, 1.0f, 32);
+                g_renderer.resource().mesh_disc_load(g_mesh_disc, 1.0f, 32);
         return g_mesh_disc;
 }
 
 engine::Mesh_Handle render_ctx::mesh_torus(void)
 {
         if (g_mesh_torus == 0 && g_ready)
-                g_renderer.mesh_torus_load(g_mesh_torus, 1.0f, 0.08f, 32, 8);
+                g_renderer.resource().mesh_torus_load(g_mesh_torus, 1.0f, 0.08f, 32, 8);
         return g_mesh_torus;
 }
 
 engine::Mesh_Handle render_ctx::mesh_ground(void)
 {
         if (g_mesh_ground == 0 && g_ready)
-                g_renderer.mesh_ground_grid_load(g_mesh_ground, 1.0f, 1.0f, 8, 8);
+                g_renderer.resource().mesh_ground_grid_load(g_mesh_ground, 1.0f, 1.0f, 8, 8);
         return g_mesh_ground;
 }
 
 engine::Mesh_Handle render_ctx::mesh_blade(void)
 {
         if (g_mesh_blade == 0 && g_ready)
-                g_renderer.mesh_load(g_mesh_blade, build_blade());
+                g_renderer.resource().mesh_load(g_mesh_blade, build_blade());
         return g_mesh_blade;
 }
 
 engine::Mesh_Handle render_ctx::mesh_quad(void)
 {
         if (g_mesh_quad == 0 && g_ready)
-                g_renderer.mesh_plane_load(g_mesh_quad, 1.0f, 1.0f);
+                g_renderer.resource().mesh_plane_load(g_mesh_quad, 1.0f, 1.0f);
         return g_mesh_quad;
 }
 
@@ -1090,7 +1090,7 @@ engine::Material_Handle render_ctx::material_get(const Color& color, bool additi
         data.toon_shadow_tint[2] = tint_b;
 
         engine::Material_Handle handle = 0;
-        if (!g_renderer.material_load(handle, data))
+        if (!g_renderer.resource().material_load(handle, data))
                 return 0;
 
         g_materials.emplace(key, handle);
@@ -1102,8 +1102,8 @@ void render_ctx::draw(engine::Mesh_Handle mesh, engine::Material_Handle material
         //未初始化或句柄无效则忽略
         if (!g_ready || mesh == 0)
                 return;
-        g_renderer.material_bind_set(material);
-        g_renderer.mesh_draw(mesh, transform);
+        g_renderer.resource().material_bind_set(material);
+        g_renderer.resource().mesh_draw(mesh, transform);
 }
 
 void render_ctx::draw_instanced(engine::Mesh_Handle mesh, engine::Material_Handle material,
@@ -1112,8 +1112,8 @@ void render_ctx::draw_instanced(engine::Mesh_Handle mesh, engine::Material_Handl
         //未初始化或句柄无效或数量为零则忽略
         if (!g_ready || mesh == 0 || count == 0)
                 return;
-        g_renderer.material_bind_set(material);
-        g_renderer.mesh_draw_instanced(mesh, transforms, count);
+        g_renderer.resource().material_bind_set(material);
+        g_renderer.resource().mesh_draw_instanced(mesh, transforms, count);
 }
 
 //============================================================================
@@ -1175,7 +1175,7 @@ bool render_ctx::project_to_screen(const float world[3], float& pixel_x, float& 
                 return false;
 
         float u = 0.0f, v = 0.0f, z = 0.0f;
-        if (!g_renderer.camera_project(world, &u, &v, &z))
+        if (!g_renderer.scene().camera_project(world, &u, &v, &z))
                 return false;
 
         pixel_x = u * static_cast<float>(width());

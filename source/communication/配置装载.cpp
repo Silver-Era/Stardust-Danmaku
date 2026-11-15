@@ -63,7 +63,7 @@ namespace Stardust_Barrage::config
                 //配置文件的绝对路径
                 std::filesystem::path settings_path(void)
                 {
-                        return engine::Engine_Env::absolute_path_get(string(settings_relative));
+                        return engine::detail::absolute_path_get(string(settings_relative));
                 }
 
                 //路径转可读字符串（经 u8string 中转，避免中文路径按本地编码输出成乱码）

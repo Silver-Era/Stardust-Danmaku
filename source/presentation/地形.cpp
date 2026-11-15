@@ -304,11 +304,11 @@ void Terrain::rebuild_meshes(void)
         if (renderer != nullptr)
         {
                 if (bank_mesh != 0)
-                        renderer->mesh_unload(bank_mesh);
+                        renderer->resource().mesh_unload(bank_mesh);
                 if (water_mesh != 0)
-                        renderer->mesh_unload(water_mesh);
+                        renderer->resource().mesh_unload(water_mesh);
                 if (glow_mesh != 0)
-                        renderer->mesh_unload(glow_mesh);
+                        renderer->resource().mesh_unload(glow_mesh);
         }
         bank_mesh = 0;
         water_mesh = 0;
@@ -362,9 +362,9 @@ void Terrain::rebuild_meshes(void)
                         z0, z1, setting::river_surface_height + 0.06f);
         }
 
-        renderer->mesh_load(bank_mesh, bank_data);
-        renderer->mesh_load(water_mesh, water_data);
-        renderer->mesh_load(glow_mesh, glow_data);
+        renderer->resource().mesh_load(bank_mesh, bank_data);
+        renderer->resource().mesh_load(water_mesh, water_data);
+        renderer->resource().mesh_load(glow_mesh, glow_data);
         mesh_dirty = false;
 }
 

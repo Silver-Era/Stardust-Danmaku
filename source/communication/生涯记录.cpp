@@ -4,7 +4,7 @@
 生涯记录实现
 
 存储位置与设置文件同目录（可执行文件所在目录的 assets/config），
-基目录由引擎 Engine_Env::absolute_path_get 给出，故"assets 必须与 exe 同级"这一约定与设置一致。
+基目录由引擎 detail::absolute_path_get 给出，故"assets 必须与 exe 同级"这一约定与设置一致。
 
 读写的两个要点：
 <1>文件不存在不是错误（首次运行即如此），按全 0 记录继续
@@ -24,7 +24,7 @@ namespace Stardust_Barrage::career
                 //记录文件的绝对路径
                 std::filesystem::path record_path(void)
                 {
-                        return engine::Engine_Env::absolute_path_get(string(record_relative));
+                        return engine::detail::absolute_path_get(string(record_relative));
                 }
 
                 //路径转可读字符串（经 u8string 中转，避免中文路径按本地编码输出成乱码）

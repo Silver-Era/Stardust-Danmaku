@@ -1143,9 +1143,9 @@ void Renderer::draw_play(const frame_view& view)
         if (renderer != nullptr)
         {
                 const vec2& focus = view::focus();
-                renderer->camera_position_set(focus.x + shift_x, view::camera_height(),
+                renderer->scene().camera_position_set(focus.x + shift_x, view::camera_height(),
                         focus.y + view::camera_back() + shift_z);
-                renderer->camera_target_set(focus.x + shift_x, 0.0f, focus.y + shift_z);
+                renderer->scene().camera_target_set(focus.x + shift_x, 0.0f, focus.y + shift_z);
         }
 }
 

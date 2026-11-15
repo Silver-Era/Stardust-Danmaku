@@ -113,8 +113,8 @@ namespace
                 }
                 else
                 {
-                        const uint32_t width = renderer->extent_width();
-                        const uint32_t height = renderer->extent_height();
+                        const uint32_t width = renderer->device().extent_width();
+                        const uint32_t height = renderer->device().extent_height();
                         if (width > 0 && height > 0)
                         {
                                 screen_w = static_cast<int>(width);
@@ -152,7 +152,7 @@ namespace
         {
                 if (renderer == nullptr)
                         return nullptr;
-                engine::Ui_Channel_Context* channel = renderer->ui_channel();
+                engine::Ui_Channel_Context* channel = renderer->ui().ui_channel();
                 if (channel == nullptr || !channel->valid())
                         return nullptr;
                 return channel->info_get().window;
@@ -207,10 +207,10 @@ void view::camera_apply(void)
         if (renderer == nullptr)
                 return;
 
-        renderer->camera_position_set(cam_position.x, cam_position.y, cam_position.z);
-        renderer->camera_target_set(cam_target.x, cam_target.y, cam_target.z);
-        renderer->camera_fov_set(setting::camera_fov_deg * deg_to_rad);
-        renderer->camera_near_far_set(1.0f, static_cast<float>(setting::map_half_width) * 8.0f);
+        renderer->scene().camera_position_set(cam_position.x, cam_position.y, cam_position.z);
+        renderer->scene().camera_target_set(cam_target.x, cam_target.y, cam_target.z);
+        renderer->scene().camera_fov_set(setting::camera_fov_deg * deg_to_rad);
+        renderer->scene().camera_near_far_set(1.0f, static_cast<float>(setting::map_half_width) * 8.0f);
 }
 
 void view::init(void)
@@ -240,7 +240,7 @@ void view::apply_window(void)
         const config::window_setting& window = config::get().window;
 
         //全屏状态对齐
-        renderer->window_fullscreen_set(window.fullscreen);
+        renderer->device().window_fullscreen_set(window.fullscreen);
 
         //非全屏时才套用分辨率档位（全屏下尺寸由显示器接管）
         if (!window.fullscreen)
@@ -262,7 +262,7 @@ void view::apply_window(void)
 
                 //夹进显示器可用范围并居中（避免窗口底部/右侧超出屏幕导致界面被裁）
                 clamp_and_center_window(want_w, want_h);
-                renderer->window_size_set(want_w, want_h);
+                renderer->device().window_size_set(want_w, want_h);
                 clamp_and_center_window(want_w, want_h);
         }
 
@@ -280,8 +280,8 @@ void view::refresh(void)
         if (renderer == nullptr)
                 return;
 
-        const int width = static_cast<int>(renderer->extent_width());
-        const int height = static_cast<int>(renderer->extent_height());
+        const int width = static_cast<int>(renderer->device().extent_width());
+        const int height = static_cast<int>(renderer->device().extent_height());
 
         //视野缩放变了也要重算相机，故一并作为同步条件
         static float last_view_zoom = config::get().window.view_zoom;
@@ -385,8 +385,8 @@ vec2 view::pointer_world(void)
         //近 / 远两个裁剪深度上的世界点构成射线
         float near_point[3] = {};
         float far_point[3] = {};
-        if (!renderer->camera_unproject(u, v, 0.0f, near_point)
-                || !renderer->camera_unproject(u, v, 1.0f, far_point))
+        if (!renderer->scene().camera_unproject(u, v, 0.0f, near_point)
+                || !renderer->scene().camera_unproject(u, v, 1.0f, far_point))
                 return cam_focus;
 
         //射线与地面平面（3D 的 y = 0）求交

@@ -77,33 +77,33 @@
 #include "Engine/EngineFoundation/common/前置头文件包含.h"
 
 //坐标类型：Point2 / Rect2 / point_to_int / point_to_l
-#include "Engine/EngineFoundation/src/core/spatial/common/core/坐标类型.h"
+#include "Engine/EngineFoundation/src/spatial/math/坐标类型.h"
 
 //事件系统：Event / Event_Terminal / Event_Broker
-#include "Engine/EngineFoundation/src/core/event/事件系统运行包.h"
-#include "Engine/EngineFoundation/src/core/event/Event_Broker/事件中转器.h"
+#include "Engine/EngineFoundation/src/event/事件系统运行包.h"
+#include "Engine/EngineFoundation/src/event/Event_Broker/事件中转器.h"
 
 //对象系统：Object / Object_Pool
-#include "Engine/EngineFoundation/src/core/object/对象系统运行包.h"
+#include "Engine/EngineFoundation/src/object/对象系统运行包.h"
 
 //空间划分：四叉树与四叉树管理器
-#include "Engine/EngineFoundation/src/core/spatial/partition/Quadtree/四叉树.h"
-#include "Engine/EngineFoundation/src/core/spatial/partition/Quadtree_Manager/四叉树管理器.h"
+#include "Engine/EngineFoundation/src/spatial/partition/Quadtree/四叉树.h"
+#include "Engine/EngineFoundation/src/spatial/partition/Quadtree_Manager/四叉树管理器.h"
 
 //辅助算法：binary_search / range_binary_search
-#include "Engine/EngineFoundation/src/tools/Detail/二分查找.h"
+#include "Engine/EngineFoundation/src/detail/methods/二分查找.h"
 
 //工具集：随机数生成器（PCG32）
-#include "Engine/EngineFoundation/src/tools/Random_Generator/随机数生成器.h"
+#include "Engine/EngineFoundation/src/detail/class/Random_Generator/随机数生成器.h"
 
-//引擎环境：Engine_Env（取可执行文件目录，配置基目录即由此而来）
-#include "Engine/EngineFoundation/src/tools/Engine_Env/引擎环境.h"
+//路径工具：absolute_path_get（取可执行文件目录，配置基目录即由此而来）
+#include "Engine/EngineFoundation/src/detail/methods/文件路径获取.h"
 
 //配置加载器：Config_Loader
-#include "Engine/EngineFoundation/src/core/config/Config_Loader/配置加载器.h"
+#include "Engine/EngineFoundation/src/loader/config/Config_Loader/配置加载器.h"
 
 //网格数据类型（Vertex / Mesh_Data / Mesh_Section）
-#include "Engine/EngineFoundation/src/tools/Mesh_Loader/网格加载器.h"
+#include "Engine/EngineFoundation/src/loader/assets/Mesh_Loader/网格加载器.h"
 
 //============================================================================
 // 5. 渲染核心公共头（EngineRenderer.lib，零 Vulkan / SDL 类型）
