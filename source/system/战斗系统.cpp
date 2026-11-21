@@ -203,7 +203,7 @@ void Combat_System::bullet_to_enemy(World& world, Entity_Store& store)
                                         shot.pierce--;
                                 else
                                 {
-                                        store.unload_projectile(shot.ID());
+                                        store.unload_projectile(shot.id);
                                         consumed = true;
                                 }
                         }
@@ -241,7 +241,7 @@ void Combat_System::harm_to_player(Entity_Store& store)
 
                 //自爆兵：记入爆裂名单（伤害在引爆时按爆裂值结算，接触伤害恒为 0）
                 if (foe.kind == enemy_kind::bomber)
-                        bombers.push_back(foe.ID());
+                        bombers.push_back(foe.id);
                 else
                         incoming += foe.contact_damage;
         }
@@ -280,7 +280,7 @@ void Combat_System::harm_to_player(Entity_Store& store)
                         continue;
 
                 incoming += shot.damage;
-                consumed.push_back(shot.ID());
+                consumed.push_back(shot.id);
         }
 
         //统一卸载本帧撞上玩家的敌弹

@@ -13,8 +13,8 @@ Vulkan 头
 //游戏引擎命名空间
 namespace engine
 {
-	//单个实例的浮点数（模型矩阵 16 ＋ 材质 4 ＋ 逐物体卡通 4 ＋ 逐物体暗部色调 4；第四百零八 / 四百零九轮）
-	constexpr uint32_t INSTANCE_FLOAT_COUNT = 28;
+	//单个实例的浮点数（模型矩阵 16 ＋ 材质 4 ＋ 逐物体卡通 4 ＋ 逐物体暗部色调 4 ＋ 逐物体 PBR 特性 4；第 777 轮）
+	constexpr uint32_t INSTANCE_FLOAT_COUNT = 32;
 	//单个实例的字节步长（图形管线实例绑定步长与渲染层实例缓冲共用，避免两侧漂移）
 	constexpr uint32_t INSTANCE_STRIDE_BYTES = INSTANCE_FLOAT_COUNT * 4;
 	//实例材质在单个实例内的浮点偏移（模型矩阵之后）
@@ -23,6 +23,12 @@ namespace engine
 	constexpr uint32_t INSTANCE_TOON_OFFSET = 20;
 	//逐物体卡通暗部色调在单个实例内的浮点偏移（卡通参数之后；第四百零九轮）
 	constexpr uint32_t INSTANCE_TOON_TINT_OFFSET = 24;
+	/*
+	逐物体 PBR 特性覆盖（第 777 轮）
+	x = 覆盖标志（> 0.5 时按 y 的位掩码逐特性覆盖全局开关）、y = 位掩码（bit0 多散射 / bit1 Fresnel-roughness /
+	bit2 各向异性 / bit3 皮肤 SSS / bit4 布料 sheen / bit5 光泽度映射）、z/w 保留；默认全 0 = 沿用全局，画面逐字节不变。
+	*/
+	constexpr uint32_t INSTANCE_PBR_FEATURES_OFFSET = 28;
 
 	//图形管线配置
 	struct Pipeline_Config
@@ -65,6 +71,12 @@ namespace engine
 		非未定义 = 该管线固定按此格式创建（阴影管线用 R8G8B8A8_UNORM 的阴影目标）。
 		*/
 		VkFormat color_format = VK_FORMAT_UNDEFINED;
+		/*
+		第二颜色附件格式（第 804 轮 · 8 位路径 MRT 段 2）
+		VK_FORMAT_UNDEFINED = 单颜色附件（既有行为）；非未定义 = 该管线按两项颜色附件创建，
+		第二项通常为 R8_UNORM，用于承载逐像素色调编号（段 3 接入场景 pass 与帧链路）。
+		*/
+		VkFormat tone_id_format = VK_FORMAT_UNDEFINED;
 		/*
 		是否关闭背面剔除（第五十四轮新增）
 		阴影 pass 从光源视角观察，与相机视角的可见绕序相反；若沿用背面剔除，
@@ -112,6 +124,12 @@ namespace engine
 		bool alpha_to_coverage = false;
 		//图形管线
 		VkPipeline pipeline = VK_NULL_HANDLE;
+		/*
+		是否「场景管线变体」（第 831 轮）
+		以场景着色器对登记、仅颜色格式 / 采样数 / 深度格式不同的不透明管线；
+		材质引用该句柄时仍可携带逐材质色调编号（借用场景目标 alpha），故与普通具名管线区分。
+		*/
+		bool scene_variant = false;
 	};
 
 	/*
@@ -152,7 +170,8 @@ namespace engine
 			VkFormat color_format = VK_FORMAT_UNDEFINED, bool cull_none = false, uint32_t sample_count = 0,
 			uint32_t input_locations = 0xFF, bool depth_write = true, bool depth_lequal = false,
 			bool alpha_to_coverage = false, bool cull_front = false,
-			bool depth_test = true, bool depth_format_override = false, VkFormat depth_format = VK_FORMAT_UNDEFINED);
+			bool depth_test = true, bool depth_format_override = false, VkFormat depth_format = VK_FORMAT_UNDEFINED,
+			VkFormat tone_id_format = VK_FORMAT_UNDEFINED);
 		//切换当前激活管线（句柄不存在则返回假并保持激活不变）
 		bool pipeline_activate(uint64_t handle);
 		//注销具名管线（句柄 0 忽略；一并销毁其图形管线，不触碰着色器模块 —— 所有权在调用方）
@@ -170,6 +189,10 @@ namespace engine
 		uint32_t pipeline_count(void) const;
 		//句柄是否已登记
 		bool pipeline_has(uint64_t handle) const;
+		//标记指定句柄为「场景管线变体」（第 831 轮；未登记返回假）
+		bool pipeline_mark_scene_variant(uint64_t handle);
+		//句柄是否为「场景管线变体」（未登记返回假）
+		bool pipeline_scene_variant(uint64_t handle) const;
 
 		//获取当前激活图形管线
 		VkPipeline pipeline_get(void) const;
@@ -326,6 +349,12 @@ namespace engine
 		*/
 		bool post_lut_bind(uint32_t slot, VkSampler sampler, VkImageView view, uint32_t index = 0);
 		/*
+		向第 slot 帧槽的后处理采样器集写「逐材质色调编号附件」（set 1 binding 10；第八百一十二轮）
+		供 材质色调映射.frag 按「id 附件 > alpha > 全局」解码；未启用编号通道时由门面写入 1×1 零图
+		（R8_UINT 恒 0 = 无覆盖），既有画面不变。
+		*/
+		bool post_tone_id_bind(uint32_t slot, VkSampler sampler, VkImageView view, uint32_t index = 0);
+		/*
 		向第 slot 帧槽的场景采样器集批量写全部材质贴图
 		（set 1 binding 3 = 法线、4 = 粗糙度、6 = 自发光、7 = 环境光遮蔽、8 = 金属度；第一百七十轮）
 		一次 vkUpdateDescriptorSets 更新五个绑定；无贴图时由门面传入内置默认白纹理，
@@ -348,7 +377,8 @@ namespace engine
 			VkFormat color_format = VK_FORMAT_UNDEFINED, bool cull_none = false, uint32_t sample_count = 0,
 			uint32_t input_locations = 0xFF, bool depth_write = true, bool depth_lequal = false,
 			bool alpha_to_coverage = false, bool cull_front = false,
-			bool depth_test = true, bool depth_format_override = false, VkFormat depth_format = VK_FORMAT_UNDEFINED);
+			bool depth_test = true, bool depth_format_override = false, VkFormat depth_format = VK_FORMAT_UNDEFINED,
+			VkFormat tone_id_format = VK_FORMAT_UNDEFINED);
 		//按句柄查找条目（未找到返回 nullptr）
 		Pipeline_Entry* entry_find(uint64_t handle);
 		//按句柄查找条目（只读）

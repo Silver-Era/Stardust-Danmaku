@@ -156,7 +156,7 @@ int Progression_System::absorb(Entity_Store& store)
                         continue;
 
                 gain += d.value;
-                taken.push_back(d.ID());
+                taken.push_back(d.id);
 
                 //记录最近一次吸收位置（供拾取表现的载荷使用）
                 last_pickup_pos = d.pos;

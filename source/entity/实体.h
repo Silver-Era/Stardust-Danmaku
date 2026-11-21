@@ -6,18 +6,18 @@
 #include "../foundation/常量表.h"
 #include "../foundation/设置数据.h"
 #include "成长.h"
+//获取数值池
+#include "Engine/EngineFoundation/src/detail/class/Number_Pool/数值池.h"
 
 /*
 实体
 定义玩家、敌人、投射物三类实体，并以引擎对象池承载敌人与投射物
 
 设计要点：
-<1>敌人与投射物派生自 engine::Object —— 引擎 Object_Pool 的模板约束
-   （requires std::is_base_of_v<Object, T>），使二者可用 build/unload 复用槽位，
-   避免每秒数百次投射物生灭带来的 new/delete 抖动
-<2>对象池稳定性陷阱：Object_Pool::clear() 会把 ID 分配器 reset 到 0，
-   而 0 是"非法实体 ID"哨兵，故本作**绝不调用 clear()**，
-   重开一局改为逐个 unload 全部有效对象
+<1>敌人、投射物、掉落物仅作为普通数据结构存入引擎对象池，
+   实体编号由 Entity_Store 自持的 Number_Pool 分配并写入对象
+<2>编号 0 保留为非法哨兵，故 id_pool 起点设为 1；
+   对象池 clear() 不回收编号，重开一局改为逐个 unload 并回收编号
 <3>容器稳定性：unload 不擦除 vector 元素（仅置无效 + 回收索引槽），
    但 build 可能 push_back 触发扩容使既有迭代器/引用失效，
    故本模块统一"先按索引遍历、收集待卸载编号，遍历结束后再统一卸载"
@@ -57,8 +57,10 @@ namespace Stardust_Barrage
         };
 
         //敌人
-        struct enemy : public engine::Object
+        struct enemy
         {
+                //实体编号（对象池定位键）
+                uint64_t id = 0;
                 //位置
                 vec2 pos{};
                 //速度方向与大小（像素/秒，每帧朝向玩家重算方向、大小保持不变）
@@ -90,8 +92,10 @@ namespace Stardust_Barrage
         };
 
         //投射物
-        struct projectile : public engine::Object
+        struct projectile
         {
+                //实体编号（对象池定位键）
+                uint64_t id = 0;
                 //位置
                 vec2 pos{};
                 //速度（像素/秒）
@@ -115,8 +119,10 @@ namespace Stardust_Barrage
         };
 
         //掉落物（经验拾取物）
-        struct drop : public engine::Object
+        struct drop
         {
+                //实体编号（对象池定位键）
+                uint64_t id = 0;
                 //位置
                 vec2 pos{};
                 //速度（像素/秒）：出场时向外抛散，进入吸附范围后改为朝玩家
@@ -201,12 +207,23 @@ namespace Stardust_Barrage
                 bool boss_present(void) const;
 
         private:
+                //实体编号分配器
+                engine::Number_Pool<uint64_t> id_pool;
                 //敌人池
-                engine::Object_Pool<enemy> enemy_pool;
+                engine::Object_Pool<enemy> enemy_pool
+                {
+                        [](enemy& item) -> uint64_t& { return item.id; }
+                };
                 //投射物池
-                engine::Object_Pool<projectile> projectile_pool;
+                engine::Object_Pool<projectile> projectile_pool
+                {
+                        [](projectile& item) -> uint64_t& { return item.id; }
+                };
                 //掉落物池
-                engine::Object_Pool<drop> drop_pool;
+                engine::Object_Pool<drop> drop_pool
+                {
+                        [](drop& item) -> uint64_t& { return item.id; }
+                };
                 //随机数生成器（引擎层 PCG32，按整数类型取随机数；供精英弹幕起始角扰动使用）
                 engine::Random_Generator<int64_t> rng;
                 //玩家

@@ -117,6 +117,10 @@ namespace engine
 		void ambient_color_set(const float color[3]);
 		//设置半球环境光
 		void ambient_ground_set(const float ground_color[3], float hemisphere);
+		//设置环境光照（方向九；颜色各分量 0..1，强度 ≥0；非法整次忽略）
+		void environment_set(const float color[3], float intensity);
+		//当前环境光照（未初始化时写 0）
+		void environment_get(float color[3], float* intensity) const;
 		//设置方向光的逐光高光缩放
 		void directional_specular_set(float scale);
 		//方向光阴影开关
@@ -211,7 +215,7 @@ namespace engine
 		bool spot_shadow_atlas_requested(void) const;
 		//填充场景相关的只读帧统计
 		void frame_stats_fill(Frame_Stats& stats) const;
-		//填充初始化场景 UBO 的 980 浮点数据块
+		//填充初始化场景 UBO 的 984 浮点数据块
 		void scene_initial_block_fill(float* out) const;
 		//填充逐帧场景块中由场景域拥有的字段及跨域只读参数
 		void scene_frame_block_fill(float* out, const float view_proj[16], bool spot_shadow_light_valid) const;
@@ -234,6 +238,54 @@ namespace engine
 		float pbr_metallic(void) const;
 		//PBR 掠射高光能量修正
 		void pbr_energy_set(bool enabled);
+		//多重散射能量补偿（方向九第 716 轮；默认关闭）
+		void pbr_multiscatter_set(bool enabled);
+		//当前多重散射能量补偿是否开启
+		bool pbr_multiscatter(void) const;
+		//镜面抗锯齿（方向九第 717 轮；默认关闭）
+		void pbr_specular_aa_set(bool enabled);
+		//当前镜面抗锯齿是否开启
+		bool pbr_specular_aa(void) const;
+		//Fresnel-roughness 与 F90 口径统一（方向九第 718 轮；默认关闭）
+		void pbr_fresnel_roughness_set(bool enabled);
+		//当前 Fresnel-roughness 口径是否开启
+		bool pbr_fresnel_roughness(void) const;
+		//环境镜面 split-sum BRDF 近似（方向九第 719 轮；默认关闭）
+		void pbr_env_brdf_set(bool enabled);
+		//当前环境镜面 BRDF 近似是否开启
+		bool pbr_env_brdf(void) const;
+		//环境漫反射辐照度方向平均（方向九第 720 轮；默认关闭）
+		void pbr_env_irradiance_set(bool enabled);
+		//当前环境漫反射辐照度方向平均是否开启
+		bool pbr_env_irradiance(void) const;
+		//光泽度 → GGX 粗糙度修正映射（方向九第 721 轮；默认关闭）
+		void pbr_gloss_mapping_set(bool enabled);
+		//当前光泽度修正映射是否开启
+		bool pbr_gloss_mapping(void) const;
+		//各向异性 GGX（方向九第 722 轮；默认关闭）
+		void pbr_aniso_set(bool enabled);
+		//当前各向异性是否开启
+		bool pbr_aniso(void) const;
+		//各向异性强度（0..1；非法值整次忽略）
+		void pbr_aniso_strength_set(float strength);
+		//当前各向异性强度
+		float pbr_aniso_strength(void) const;
+		//皮肤 SSS-lite wrap 漫反射（方向九第 723 轮；默认关闭）
+		void pbr_skin_sss_set(bool enabled);
+		//当前皮肤 wrap 漫反射是否开启
+		bool pbr_skin_sss(void) const;
+		//wrap 强度（0..1；非法值整次忽略）
+		void pbr_skin_wrap_set(float wrap);
+		//当前 wrap 强度
+		float pbr_skin_wrap(void) const;
+		//布料绒感 sheen（方向九第 724 轮；默认关闭）
+		void pbr_sheen_set(bool enabled);
+		//当前 sheen 是否开启
+		bool pbr_sheen(void) const;
+		//sheen 强度（0..1；非法值整次忽略）
+		void pbr_sheen_strength_set(float strength);
+		//当前 sheen 强度
+		float pbr_sheen_strength(void) const;
 		//PBR 掠射高光能量修正是否开启
 		bool pbr_energy(void) const;
 		//PBR 粗糙度绝对口径

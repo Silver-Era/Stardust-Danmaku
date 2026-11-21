@@ -14,7 +14,11 @@
 using namespace Stardust_Barrage;
 
 //构造
-Entity_Store::Entity_Store(void) = default;
+Entity_Store::Entity_Store(void)
+{
+        //实体编号 0 保留为非法哨兵
+        id_pool.set(1);
+}
 
 //重开
 void Entity_Store::reset(void)
@@ -22,24 +26,36 @@ void Entity_Store::reset(void)
         //收集全部有效敌人编号（遍历中不得卸载，避免与索引回收互相干扰）
         vector<uint64_t> enemy_ids;
         for (enemy& e : enemy_pool)
-                enemy_ids.push_back(e.ID());
+                enemy_ids.push_back(e.id);
         //统一卸载
         for (uint64_t id : enemy_ids)
+        {
                 enemy_pool.unload(id);
+                //回收实体编号
+                id_pool.recycle(id);
+        }
 
         //收集并卸载全部有效投射物
         vector<uint64_t> projectile_ids;
         for (projectile& p : projectile_pool)
-                projectile_ids.push_back(p.ID());
+                projectile_ids.push_back(p.id);
         for (uint64_t id : projectile_ids)
+        {
                 projectile_pool.unload(id);
+                //回收实体编号
+                id_pool.recycle(id);
+        }
 
         //收集并卸载全部有效掉落物
         vector<uint64_t> drop_ids;
         for (drop& d : drop_pool)
-                drop_ids.push_back(d.ID());
+                drop_ids.push_back(d.id);
         for (uint64_t id : drop_ids)
+        {
                 drop_pool.unload(id);
+                //回收实体编号
+                id_pool.recycle(id);
+        }
 
         //计数归零
         enemy_alive_num = 0;
@@ -55,8 +71,15 @@ void Entity_Store::reset(void)
 uint64_t Entity_Store::spawn_enemy(const vec2& pos, const vec2& vel, enemy_kind kind,
         elite_affix affix)
 {
-        //从对象池取用槽位（可能复用已回收的编号）
-        uint64_t id = enemy_pool.build();
+        //分配实体编号
+        std::optional<uint64_t> allocation = id_pool.get();
+        //若编号分配失败
+        if (!allocation.has_value())
+                return 0;
+        //记录实体编号
+        uint64_t id = allocation.value();
+        //从对象池构建敌人槽位（编号由对象池写入实体）
+        enemy_pool.build(id);
 
         //取用可能触发容器扩容，故取得编号后再查找对象
         enemy* slot = enemy_at(id);
@@ -153,8 +176,15 @@ uint64_t Entity_Store::spawn_enemy(const vec2& pos, const vec2& vel, enemy_kind 
 uint64_t Entity_Store::spawn_projectile(const vec2& pos, const vec2& vel, float radius,
         int damage, float life, bullet_owner owner, int pierce, bool crit)
 {
-        //取用对象池槽位
-        uint64_t id = projectile_pool.build();
+        //分配实体编号
+        std::optional<uint64_t> allocation = id_pool.get();
+        //若编号分配失败
+        if (!allocation.has_value())
+                return 0;
+        //记录实体编号
+        uint64_t id = allocation.value();
+        //从对象池构建投射物槽位（编号由对象池写入实体）
+        projectile_pool.build(id);
 
         //查找槽位
         projectile* slot = projectile_at(id);
@@ -185,8 +215,15 @@ uint64_t Entity_Store::spawn_projectile(const vec2& pos, const vec2& vel, float 
 //生成掉落物
 uint64_t Entity_Store::spawn_drop(const vec2& pos, const vec2& vel, int value, drop_kind kind)
 {
-        //取用对象池槽位
-        uint64_t id = drop_pool.build();
+        //分配实体编号
+        std::optional<uint64_t> allocation = id_pool.get();
+        //若编号分配失败
+        if (!allocation.has_value())
+                return 0;
+        //记录实体编号
+        uint64_t id = allocation.value();
+        //从对象池构建掉落物槽位（编号由对象池写入实体）
+        drop_pool.build(id);
 
         //查找槽位
         drop* slot = drop_at(id);
@@ -225,6 +262,8 @@ void Entity_Store::unload_enemy(uint64_t id)
                 boss_alive_num--;
 
         enemy_pool.unload(id);
+        //回收实体编号
+        id_pool.recycle(id);
         enemy_alive_num--;
 }
 
@@ -237,6 +276,8 @@ void Entity_Store::unload_projectile(uint64_t id)
         if (projectile_at(id) != nullptr)
         {
                 projectile_pool.unload(id);
+                //回收实体编号
+                id_pool.recycle(id);
                 projectile_alive_num--;
         }
 }
@@ -250,6 +291,8 @@ void Entity_Store::unload_drop(uint64_t id)
         if (drop_at(id) != nullptr)
         {
                 drop_pool.unload(id);
+                //回收实体编号
+                id_pool.recycle(id);
                 drop_alive_num--;
         }
 }
@@ -447,7 +490,7 @@ void Entity_Store::advance(float dt)
                         p.pos.y > setting::map_half_height + setting::spawn_margin * 4.0f;
 
                 if (p.life <= 0.0f || out_of_range)
-                        dead_projectiles.push_back(p.ID());
+                        dead_projectiles.push_back(p.id);
         }
 
         for (uint64_t id : dead_projectiles)
@@ -485,7 +528,7 @@ void Entity_Store::advance(float dt)
                 //寿命衰减，超时回收
                 d.life -= dt;
                 if (d.life <= 0.0f)
-                        dead_drops.push_back(d.ID());
+                        dead_drops.push_back(d.id);
         }
 
         for (uint64_t id : dead_drops)

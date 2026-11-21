@@ -196,13 +196,28 @@ namespace engine
 		//=== 原管线接口方法（签名原样照抄）===
 		//设置后续绘制所用混合档
 		void blend_mode_set(Blend_Mode mode);
-		//登记具名图形管线
+		/*
+		登记具名图形管线
+		tone_id_format（第 804 轮 · 8 位 MRT 段 2）：0 = 无第二颜色附件；非 0 = 该管线按两项颜色附件创建
+		（第二项通常为 R8_UNORM，用于写逐像素色调编号）。默认 0，既有调用与画面逐字节不变。
+		*/
 		bool pipeline_load_ex(uint64_t& handle_out, const std::string& vert_shader,
 			const std::string& frag_shader, Blend_Mode blend_mode, bool alpha_to_coverage, bool cull_none,
 			bool depth_write = true, bool cull_front = false, bool depth_test = true,
-			bool depth_format_override = false, uint32_t depth_format = 0, uint32_t sample_count = 0);
+			bool depth_format_override = false, uint32_t depth_format = 0, uint32_t sample_count = 0,
+			uint32_t color_format = 0, uint32_t tone_id_format = 0, bool depth_lequal = false);
 		bool pipeline_load(uint64_t& handle_out, const std::string& vert_shader, const std::string& frag_shader,
 			Blend_Mode blend_mode = Blend_Mode::Opaque, bool alpha_to_coverage = false);
+		/*
+		登记场景管线变体（第 831 轮）
+		以 场景.vert / 场景.frag 登记一条不透明场景管线，只改颜色格式 / 采样数 / 深度格式；
+		材质 Material_Data.pipeline 指向该句柄时仍可携带逐材质色调编号（借用场景目标 alpha）。
+		color_format = 0 跟随 scene_color_format()；sample_count = 0 跟随上下文；depth_format = 0 跟随交换链深度格式。
+		*/
+		bool scene_pipeline_variant_load(uint64_t& handle_out, uint32_t color_format = 0,
+			uint32_t sample_count = 0, uint32_t depth_format = 0);
+		//句柄是否为场景管线变体（第 831 轮；未登记返回假）
+		bool pipeline_scene_variant(uint64_t handle) const;
 		//卸载具名图形管线
 		void pipeline_unload(uint64_t handle);
 		//设置后续绘制所用图形管线
@@ -229,6 +244,19 @@ namespace engine
 		bool render_target_readback_depth_region(uint64_t handle, uint32_t x, uint32_t y,
 			uint32_t region_width, uint32_t region_height, uint32_t* values, uint32_t capacity,
 			uint32_t* width_out, uint32_t* height_out);
+		//读回离屏渲染目标颜色为浮点 RGBA（16F 返回原始线性值，8 位按 /255 归一）
+		bool render_target_readback_float(uint64_t handle, float* values, uint32_t capacity,
+			uint32_t* width_out, uint32_t* height_out);
+		/*
+		读回逐材质色调编号附件（第 808 轮；每像素 1 字节，R8_UINT 原始值）
+		0 = 无覆盖、1..5 = 算子 + 1；目标未建立编号附件时返回假。
+		*/
+		bool render_target_readback_tone_id(uint64_t handle, uint8_t* pixels, uint32_t capacity,
+			uint32_t* width_out, uint32_t* height_out);
+		//取默认编号附件视图（第八百一十二轮；1×1 R8_UINT 零图，未启用编号通道时占位 binding 10）
+		bool render_target_tone_id_default_get(uint64_t& view_out);
+		//取多重采样编号附件（第 821 轮；采样数 = 1 时返回假）
+		bool render_target_tone_id_msaa_get(uint64_t handle, uint64_t& image_out, uint64_t& view_out) const;
 		//把离屏渲染目标颜色绑定为当前纹理
 		void texture_bind_target(uint64_t handle);
 
@@ -250,9 +278,20 @@ namespace engine
 		bool scene_shadow_bind(uint32_t slot, uint64_t sampler, uint64_t shadow_view);
 		bool scene_spot_shadow_bind(uint32_t slot, uint64_t sampler, uint64_t shadow_view, uint32_t tile);
 		bool post_stage_bind(uint32_t slot, uint32_t stage, uint64_t sampler, uint64_t source_view,
-			uint64_t scene_view, uint64_t depth_view, uint64_t shadow_view);
+			uint64_t scene_view, uint64_t depth_view, uint64_t shadow_view,
+			uint64_t tone_id_view = 0);
 		bool render_target_create_format(uint64_t& handle_out, uint32_t width, uint32_t height,
 			uint32_t color_format, uint32_t depth_format, uint32_t sample_count = 0);
+		/*
+		按显式格式创建渲染目标（含可选色调编号附件，第 801 轮）
+		tone_id_format = 0 时与上面的接口等价；非 0 且采样数为 1 时额外创建一个单采样编号附件
+		（建议 VK_FORMAT_R8_UINT），用于 8 位路径的逐材质色调（段 1：仅资源，后续段接入管线与帧链路）。
+		*/
+		bool render_target_create_format_ex(uint64_t& handle_out, uint32_t width, uint32_t height,
+			uint32_t color_format, uint32_t depth_format, uint32_t tone_id_format, uint32_t sample_count = 0);
+		//查询色调编号附件（未启用或句柄无效返回假；出参为原生句柄，仅供层内 / 测试）
+		bool render_target_tone_id_get(uint64_t handle, uint64_t& image_out, uint64_t& view_out,
+			uint32_t& format_out) const;
 		bool render_target_native_get(uint64_t handle, Render_Target_Native_Info& info_out) const;
 		void render_target_release(uint64_t handle);
 		bool texture_native_get(uint64_t handle, uint64_t& view_out, uint64_t& sampler_out) const;

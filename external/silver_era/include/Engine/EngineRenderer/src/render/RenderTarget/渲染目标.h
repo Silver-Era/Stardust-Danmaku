@@ -48,6 +48,24 @@ namespace engine
 		//颜色 / 深度格式（重建采样数时复用）
 		VkFormat color_format = VK_FORMAT_UNDEFINED;
 		VkFormat depth_format = VK_FORMAT_UNDEFINED;
+		/*
+		逐材质色调编号附件（第 801 轮 · 8 位路径 MRT 段 1）
+		可选单采样颜色附件（通常 R8_UINT），供场景 pass 写逐像素色调编号；
+		VK_NULL_HANDLE = 未启用（默认，行为与引入前逐字节一致）。
+		段 1 只提供资源创建 / 销毁 / 查询；管线与帧链路在后续段接入。
+		*/
+		VkImage tone_id_image = VK_NULL_HANDLE;
+		VmaAllocation tone_id_alloc = VK_NULL_HANDLE;
+		VkImageView tone_id_view = VK_NULL_HANDLE;
+		VkFormat tone_id_format = VK_FORMAT_UNDEFINED;
+		/*
+		多重采样编号附件（第 821 轮）
+		采样数 > 1 时，编号先写入该多重采样图像，pass 结束时按「样本 0」解析到 tone_id_image；
+		采样数 = 1 时为空（编号直接写 tone_id_image）。
+		*/
+		VkImage msaa_tone_id_image = VK_NULL_HANDLE;
+		VmaAllocation msaa_tone_id_alloc = VK_NULL_HANDLE;
+		VkImageView msaa_tone_id_view = VK_NULL_HANDLE;
 		//采样数（1 = 关闭）
 		uint32_t sample_count = 1;
 		//是否跟随上下文的默认采样数（假 = 固定采样数，如阴影目标固定 1）
@@ -93,7 +111,8 @@ namespace engine
 		sample_count（第九十六轮）：0 = 跟随上下文默认采样数；非 0 = 该目标固定按此采样数创建。
 		*/
 		bool target_create(uint64_t& handle_out, uint32_t width, uint32_t height,
-			VkFormat color_format, VkFormat depth_format, uint32_t sample_count = 0);
+			VkFormat color_format, VkFormat depth_format, uint32_t sample_count = 0,
+			VkFormat tone_id_format = VK_FORMAT_UNDEFINED);
 		/*
 		设置上下文默认采样数（第九十六轮）
 		变化时重建全部「跟随默认采样数」的目标（句柄保持不变）；固定采样数的目标不受影响。
@@ -115,6 +134,17 @@ namespace engine
 			VkImageView& depth_view_out, VkExtent2D& extent_out) const;
 		//取渲染目标尺寸（第七十七轮新增；句柄无效返回假且出参归零）
 		bool target_extent_get(uint64_t handle, VkExtent2D& extent_out) const;
+		//取逐材质色调编号附件（第 801 轮；未启用时返回假且出参为空）
+		bool target_tone_id_get(uint64_t handle, VkImage& image_out, VkImageView& view_out,
+			VkFormat& format_out) const;
+		//取多重采样编号附件（第 821 轮；采样数 = 1 时返回假且出参为空）
+		bool target_tone_id_msaa_get(uint64_t handle, VkImage& image_out, VkImageView& view_out) const;
+		/*
+		取编号附件专用采样器（第 832 轮）
+		编号附件为 R8_UINT 等整数格式，线性过滤不合法；该采样器惰性创建（最近邻 ＋ 夹取边缘），
+		供后处理采样集 binding 10 使用。设备未就绪时返回假。
+		*/
+		bool tone_id_sampler_get(VkSampler& sampler_out);
 		/*
 		取渲染目标的深度图像与视图（第一百二十三轮新增）
 		供后处理阶段（景深）以纹理方式采样深度；句柄无效或记录已空时返回假且出参为空。
@@ -124,6 +154,8 @@ namespace engine
 		//取目标 MSAA 附件与采样数（第九十六轮；关闭 MSAA 时图像 / 视图为空且采样数为 1）
 		bool target_msaa_get(uint64_t handle, VkImage& msaa_color_image_out, VkImageView& msaa_color_view_out,
 			VkImageView& msaa_depth_view_out, uint32_t& sample_count_out) const;
+		//取目标颜色 / 深度格式（第 757 轮；句柄无效返回假且出参为 UNDEFINED）
+		bool target_format_get(uint64_t handle, VkFormat& color_format_out, VkFormat& depth_format_out) const;
 		/*
 		取目标 MSAA 深度图像（第一百九十轮）
 		供场景 pass 结束时以「深度解析」把多重采样深度写入单采样深度图像（后处理阶段采样那张）。
@@ -161,6 +193,26 @@ namespace engine
 		bool target_readback_depth_region(uint64_t handle, uint32_t x, uint32_t y,
 			uint32_t region_width, uint32_t region_height, uint32_t* values, uint32_t capacity,
 			uint32_t* width_out, uint32_t* height_out);
+		/*
+		读回渲染目标的颜色为浮点 RGBA（第七百五十二轮）
+		values 为宽×高×4 个 float；16F 目标返回原始线性值（可 > 1），8 位目标按 /255 归一；
+		capacity 为 float 元素个数，须不小于 宽×高×4。调用方须保证无在途帧引用（门面先 frames_wait）。
+		*/
+		bool target_readback_float(uint64_t handle, float* values, uint32_t capacity,
+			uint32_t* width_out, uint32_t* height_out);
+		/*
+		读回逐材质色调编号附件（第 808 轮）
+		pixels 为宽×高 个字节（R8_UINT 原始值，0 = 无覆盖、1..5 = 算子 + 1）；
+		capacity 须不小于 宽×高；目标未建立编号附件时返回假。读回后图像仍回到 SHADER_READ_ONLY。
+		*/
+		bool target_readback_tone_id(uint64_t handle, uint8_t* pixels, uint32_t capacity,
+			uint32_t* width_out, uint32_t* height_out);
+		/*
+		取默认编号附件（第八百一十二轮；1×1 R8_UINT 零图）
+		惰性创建并清 0、转 SHADER_READ_ONLY；供后处理采样集 binding 10 在未启用编号通道时占位，
+		使 材质色调映射.frag 的编号分支恒读到 0（回落到 alpha / 全局）。
+		*/
+		bool tone_id_default_get(VkImageView& view_out);
 		//句柄是否有效
 		bool target_valid(uint64_t handle) const;
 	private:
@@ -168,6 +220,11 @@ namespace engine
 		bool target_readback_impl(uint64_t handle, uint32_t x, uint32_t y,
 			uint32_t region_width, uint32_t region_height, uint8_t* pixels, uint32_t capacity,
 			uint32_t* width_out, uint32_t* height_out);
+		//按指定纹素字节数读回原始字节（整幅 / 子区域；第七百五十二轮抽出；source 为空时取颜色图像）
+		bool target_readback_raw(uint64_t handle, uint32_t x, uint32_t y,
+			uint32_t region_width, uint32_t region_height, uint32_t bytes_per_texel,
+			uint8_t* bytes, uint32_t capacity, uint32_t* width_out, uint32_t* height_out,
+			VkImage source = VK_NULL_HANDLE);
 		//确保一次性命令池与栅栏就绪（首次创建，之后复用）
 		bool transient_resources_ensure(void);
 		//一次性布局转换：颜色 UNDEFINED → SHADER_READ_ONLY、深度 UNDEFINED → DEPTH_ATTACHMENT（含 MSAA 附件）
@@ -194,5 +251,11 @@ namespace engine
 		VkFence transient_fence = VK_NULL_HANDLE;
 		//渲染目标记录集合（下标 = 句柄 - 1）
 		std::vector<Render_Target_Record> records;
+		//默认编号附件（第八百一十二轮；1×1 R8_UINT 零图）
+		VkImage default_tone_id_image = VK_NULL_HANDLE;
+		VmaAllocation default_tone_id_alloc = VK_NULL_HANDLE;
+		VkImageView default_tone_id_view = VK_NULL_HANDLE;
+		//编号附件专用采样器（第 832 轮；最近邻 ＋ 夹取边缘，惰性创建）
+		VkSampler tone_id_sampler = VK_NULL_HANDLE;
 	};
 }

@@ -42,12 +42,19 @@ namespace engine
 		uint32_t msaa_samples(void) const;
 		void msaa_depth_resolve_set(bool enabled);
 		bool msaa_depth_resolve(void) const;
+		bool hdr_targets(void) const;
+		//当前生效的色调映射算子（第 776 轮；0 ACES / 1 胶片 / 2 指数 / 3 扩展 Reinhard / 4 AgX / 5 双轨）
+		uint32_t hdr_tone_operator(void) const;
 		uint32_t msaa_max_samples(void) const;
 		bool sampler_anisotropy_supported(void) const;
 		float sampler_max_anisotropy(void) const;
 		float sampler_max_lod_bias(void) const;
 		uint32_t extent_width(void) const;
 		uint32_t extent_height(void) const;
+		//当前交换链颜色格式（第 817 轮；供调用方按同格式创建离屏目标，避免动态渲染格式不一致）
+		uint32_t swapchain_format(void) const;
+		//当前场景管线的颜色格式（第 826 轮；HDR 默认路径为 16F，否则同交换链格式）
+		uint32_t scene_color_format(void) const;
 		bool window_size_set(uint32_t width, uint32_t height);
 		bool window_fullscreen_set(bool fullscreen);
 		bool window_fullscreen(void) const;
@@ -57,13 +64,59 @@ namespace engine
 		void render_target_present_set(uint64_t handle);
 		bool render_target_present_chain_set(const uint64_t* handles, uint32_t count);
 		bool post_chain_set(const uint64_t* handles, uint32_t count);
+		/*
+		泛光预设（第 778 轮 · 通用引擎化整改；第 783 轮支持显式尺寸）
+		泛光不再由引擎在背后自动介入配置：调用方显式调用 build 建立三个 16F 中间目标与三条管线，
+		再用 post_chain_set([提取,模糊,叠加,末级],4) 与 render_target_present_chain_set([场景,目标0,目标1,目标2],4)
+		自行装配，最后用 params 按描述下发三级参数。build 为空描述时按默认值建立；
+		width / height 为 0 时取当前客户区尺寸，非 0 时按该尺寸建立（供离屏 / SSAA / 自定义分辨率使用）。
+		*/
+		bool post_bloom_preset_build(Bloom_Preset& preset, const Bloom_Preset_Desc& desc = Bloom_Preset_Desc(),
+			uint32_t width = 0, uint32_t height = 0);
+		bool post_bloom_preset_params(const Bloom_Preset& preset, const Bloom_Preset_Desc& desc);
+		void post_bloom_preset_release(Bloom_Preset& preset);
 		uint32_t post_chain_count(void) const;
 		uint32_t post_chain_get(uint64_t* out, uint32_t capacity) const;
 		uint32_t post_chain_sample_counts(uint32_t* out, uint32_t capacity) const;
 		void post_lut_bind(uint64_t texture_handle);
 		uint64_t post_lut_get(void) const;
+		/*
+		逐材质色调编号来源（第 812 轮 · 8 位路径段 4）
+		指定一个带编号附件的渲染目标：后处理采样集 binding 10 将绑定该目标的编号视图，
+		`材质色调映射.frag` 按「id 附件 > alpha > 全局」选曲线；传 0 撤回（binding 10 写 1×1 零图）。
+		*/
+		void post_tone_id_target_set(uint64_t render_target_handle);
+		uint64_t post_tone_id_target(void) const;
+		/*
+		全局后处理回落参数（第 795 轮补注；原 namesake 为「泛光参数」，自动泛光已于 778 轮删除）
+		设置链级参数在「该级未专设」时的回落值：threshold / knee / intensity 分别写入全局槽 x/y/z；
+		逐级专设（post_stage_param_set / post_stage_param4_set）优先。
+		该全局槽的 w 与 x/y 另被 HDR 默认路径占用：w = 全局默认色调算子、x/y = 双轨分轨位置与过渡半宽。
+		*/
 		void bloom_param_set(float threshold, float knee, float intensity);
 		void post_stage_param_set(uint32_t stage, float threshold, float knee, float intensity);
+		/*
+		逐材质色调映射的回落算子（第 781 轮）
+		显式装配的后处理链若使用 材质色调映射.frag，可用本接口指定该级的全局回落算子（0..5）；
+		未覆盖像素用该值，逐材质覆盖仍按场景 alpha 优先。越界按 0（ACES）。
+		*/
+		void post_stage_tone_operator_set(uint32_t stage, uint32_t tone_operator);
+		//读取后处理链某一级生效的色调算子（第 805 轮；未专设时回落全局默认值，级序无效返回 0）
+		uint32_t post_stage_tone_operator_get(uint32_t stage) const;
+		/*
+		逐材质色调编号通道开关（第 808 轮 · 8 位路径方案 B）
+		开启后，帧链路在场景 pass 之后以同一深度图重绘不透明项，把每个可见片元所属材质的
+		色调算子写入目标的 R8_UINT 编号附件（由 render_target_create_format_ex 的 tone_id_format 建立）；
+		目标不带编号附件或编号管线未登记时不产生任何额外命令，默认关闭。
+		*/
+		void tone_id_pass_set(bool enabled);
+		bool tone_id_pass(void) const;
+		/*
+		取指定采样数的编号管线（第 822 轮）
+		samples = 1 → 单采样编号管线；> 1 → 按该采样数烘焙的多重采样编号管线（变化时重建），
+		供帧链路按目标采样数选择；返回 0 表示不可用。
+		*/
+		uint64_t tone_id_pipeline_for(uint32_t samples);
 		uint32_t post_stage_param_get(uint32_t stage, float out[4]) const;
 		void post_stage_param4_set(uint32_t stage, float x, float y, float z, float w);
 		void post_stage_vec4_set(uint32_t stage, float x, float y, float z, float w);

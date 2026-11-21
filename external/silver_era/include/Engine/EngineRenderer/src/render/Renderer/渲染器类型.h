@@ -85,6 +85,31 @@ namespace engine
 		采样数为 1 或目标无多重采样深度时该开关无作用（画面逐字节不变）。
 		*/
 		bool msaa_depth_resolve = true;
+		/*
+		离屏渲染目标默认 16F（方向九第 756 轮；默认关闭）
+		开启后 resource().render_target_create 改用 VK_FORMAT_R16G16B16A16_SFLOAT，
+		使离屏目标可保存 >1 的线性值（HDR 泛光高光阈值）；关闭时与引入该开关前逐字节一致。
+		（显式指定格式的 render_target_create_format 不受该开关影响。）
+		*/
+		bool hdr_targets = false;
+		/*
+		HDR 默认路径的色调映射算子（第 759 / 760 轮；默认 0）
+		0 = ACES 近似（色调映射.frag，与第七百五十七轮一致）；1 = 胶片（Hable）；2 = 指数；
+		3 = 扩展 Reinhard；4 = AgX 近似（彩色高光去饱和）。
+		仅在 hdr_targets 开启且走默认路径时生效；越界值按 0 处理，关闭时不影响任何画面。
+		*/
+		/*
+		HDR 默认路径的色调映射算子（第 759 / 760 / 773 轮）
+		0 = ACES、1 = 胶片、2 = 指数、3 = 扩展 Reinhard、4 = AgX、5 = 双轨（左半 AgX / 右半逐通道 ACES）；
+		越界按 0；仅 hdr_targets 开启且走默认路径时生效。
+		*/
+		uint32_t hdr_tone_operator = 0;
+		/*
+		双轨色调映射的分轨位置与过渡半宽（第 774 轮；仅 hdr_tone_operator = 5 生效）
+		默认 0.5 / 0.1，与第七百七十三轮的固常量一致；split 须在 (0,1)、band 须在 (0, 0.5) 且小于 split，非法回落默认。
+		*/
+		float hdr_dual_tone_split = 0.5f;
+		float hdr_dual_tone_band = 0.1f;
 		//静态合批（第一百二十七轮；默认开启；仅合并相邻等价绘制项，画面不变）
 		bool static_batching = true;
 		/*
@@ -439,6 +464,9 @@ namespace engine
 		uint32_t width = 0;
 		uint32_t height = 0;
 		uint32_t sample_count = 1;
+		//颜色 / 深度格式（第 828 轮；供调用方核对目标格式与场景管线一致）
+		uint32_t color_format = 0;
+		uint32_t depth_format = 0;
 	};
 
 	//单批实例登记所需的材质值快照
@@ -447,12 +475,44 @@ namespace engine
 		bool pbr_active = false;
 		float pbr_roughness = 1.0f;
 		float pbr_metallic = 0.0f;
+		//逐物体 PBR 特性覆盖（第 777 轮；false 时片元回落场景 UBO 的全局开关）
+		bool pbr_features_active = false;
+		//逐物体 PBR 特性位掩码（仅 pbr_features_active 为真时生效）
+		uint32_t pbr_features = 0;
+		//逐材质色调算子（第 779 轮；0..4 = 具体曲线，255 = 继承全局默认）
+		float tone_operator = 255.0f;
 		float emissive = 0.0f;
 		bool toon_active = false;
 		float toon_steps = 0.0f;
 		float toon_rim = 0.0f;
 		float toon_specular = 0.0f;
 		float toon_tint[3] = { 1.0f, 1.0f, 1.0f };
+	};
+
+	/*
+	泛光预设描述（第 778 轮 · 通用引擎化整改）
+	泛光不再由引擎在背后自动介入：调用方用 post_bloom_preset_build 显式建立三个 16F 中间目标
+	与三条管线，再自行订阅到后处理链与呈现链。非法值按默认处理（阈值 0.6、软膝 0.1、半径 4、强度 1）。
+	*/
+	struct Bloom_Preset_Desc
+	{
+		//亮部提取阈值（低于该值的亮度不参与泛光）
+		float threshold = 0.6f;
+		//阈值软膝（过渡带半宽）
+		float knee = 0.1f;
+		//模糊半径（钳到 1..4；半分辨率时按纹素折算再钳回）
+		float radius = 4.0f;
+		//叠加强度（须 > 0；非法回落 1.0）
+		float intensity = 1.0f;
+		//提取与模糊两级使用 1/2 边长目标（叠加强出仍取全尺寸）
+		bool half_res = false;
+	};
+
+	//泛光预设句柄组（第 778 轮；targets 为三个中间目标、pipelines 为提取 / 模糊 / 叠加三条管线）
+	struct Bloom_Preset
+	{
+		uint64_t targets[3] = { 0, 0, 0 };
+		uint64_t pipelines[3] = { 0, 0, 0 };
 	};
 
 	//按帧阴影矩阵与逐瓦片参数值快照

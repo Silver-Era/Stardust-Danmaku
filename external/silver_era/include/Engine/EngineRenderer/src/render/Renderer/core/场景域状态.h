@@ -72,6 +72,9 @@ namespace engine
 		//环境光颜色与半球环境光
 		float ambient_color[3] = { 1.0f, 1.0f, 1.0f };
 		float ambient_ground[4] = { 1.0f, 1.0f, 1.0f, 0.0f };
+		//环境光照（方向九；IBL 常量近似；默认关闭）
+		float environment_color[3] = { 0.0f, 0.0f, 0.0f };
+		float environment_intensity = 0.0f;
 		//距离雾与高度衰减
 		float fog_color[3] = { 0.05f, 0.05f, 0.10f };
 		float fog_density = 0.0f;
@@ -88,6 +91,30 @@ namespace engine
 		float pbr_metallic = 0.0f;
 		bool pbr_energy = false;
 		bool pbr_roughness_absolute = false;
+		//多重散射能量补偿（方向九第 716 轮；默认关闭）
+		bool pbr_multiscatter = false;
+		//镜面抗锯齿（方向九第 717 轮；默认关闭）
+		bool pbr_specular_aa = false;
+		//Fresnel-roughness 与 F90 口径统一（方向九第 718 轮；默认关闭）
+		bool pbr_fresnel_roughness = false;
+		//环境镜面 split-sum BRDF 近似（方向九第 719 轮；默认关闭）
+		bool pbr_env_brdf = false;
+		//环境漫反射辐照度方向平均（方向九第 720 轮；默认关闭）
+		bool pbr_env_irradiance = false;
+		//光泽度 → GGX 粗糙度修正映射（方向九第 721 轮；默认关闭）
+		bool pbr_gloss_mapping = false;
+		//各向异性 GGX（方向九第 722 轮；默认关闭）
+		bool pbr_aniso = false;
+		//各向异性强度 0..1（0 = 各向同性）
+		float pbr_aniso_strength = 0.5f;
+		//皮肤 SSS-lite wrap 漫反射（方向九第 723 轮；默认关闭）
+		bool pbr_skin_sss = false;
+		//wrap 强度 0..1（0 = 标准兰伯特）
+		float pbr_skin_wrap = 0.5f;
+		//布料绒感 sheen（方向九第 724 轮；默认关闭）
+		bool pbr_sheen = false;
+		//sheen 强度 0..1
+		float pbr_sheen_strength = 0.5f;
 		//二次元风格化配置
 		uint32_t toon_steps = 0;
 		float toon_rim = 0.0f;
