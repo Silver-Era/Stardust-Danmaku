@@ -1,0 +1,6 @@
+#第三方依赖与引擎 SDK 不计入语言统计
+external/** linguist-vendored
+
+#头文件统一按 C++ 统计（默认 .h 会被识别为 C）
+*.h linguist-language=C++
+*.hpp linguist-language=C++
