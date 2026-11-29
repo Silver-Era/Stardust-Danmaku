@@ -21,3 +21,6 @@ x64/
 *.tmp
 ~$*
 .cyrene/
+
+#引擎 SDK 静态库（单文件超过 GitHub 100MB 限制，不入库，由 silver_era SDK 同步流程提供）
+external/silver_era/lib/
