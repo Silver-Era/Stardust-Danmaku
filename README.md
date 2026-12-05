@@ -2,32 +2,103 @@
 
 > 组织：`Silver-Era`　仓库：`Stardust-Danmaku`　默认分支：`main`
 
-基于「白银纪元」引擎渲染层与 Dear ImGui 构建的弹幕游戏。呈现层走 `EngineRenderer + Dear ImGui`，早期 raylib / raygui 已整体移除。
+基于「白银纪元」引擎渲染层与 Dear ImGui 构建的弹幕游戏。呈现层走 `EngineRenderer + Dear ImGui`；早期 raylib / raygui 已整体移除。
 
 ---
 
-## 一、目录结构
+## 一、工程结构
 
 ```text
 Stardust-Danmaku/
 ├── CMakeLists.txt
 ├── assets/                 # 游戏资源
-├── external/               # 冻结依赖副本
-│   ├── silver_era/         # 引擎三层已构建产物（x64-Release）与第三方头/库
-│   └── Dear_ImGui/         # ImGui 核心 + SDL3/Vulkan 后端
+├── external/
+│   ├── silver_era/         # 引擎三层已构建产物（x64-Release）与第三方头 / 库
+│   │   ├── lib/            # EngineFoundation / EngineSystem / EngineRenderer
+│   │   ├── include/        # 三层合并头快照
+│   │   ├── third_party/    # Json / glfw / bullet3 / Sol2 / Lua / SDL3 / VMA / Vulkan
+│   │   └── shaders/        # 渲染层 SPIR-V
+│   └── Dear_ImGui/         # ImGui 核心 + SDL3 / Vulkan 后端
 └── source/
-    ├── app/                # 应用入口与主循环
-    ├── communication/      # 通信与事件
-    ├── entity/             # 游戏实体
-    ├── foundation/         # 公共基础（Common）
-    ├── presentation/       # 呈现与界面
-    ├── system/             # 游戏系统
-    └── world/              # 世界与关卡
+    ├── app/
+    ├── communication/
+    ├── entity/
+    ├── foundation/
+    ├── presentation/
+    ├── system/
+    └── world/
 ```
+
+构建目标：`stardust_barrage`（可执行）、`StardustImGui`（静态库，封装 ImGui 后端并链接引擎）。
 
 ---
 
-## 二、依赖
+## 二、模块职责
+
+### 2.1 app（应用层）
+
+| 文件 | 职责 |
+| --- | --- |
+| `功能自检.h` | 启动期功能自检 |
+
+### 2.2 communication（通信与配置）
+
+| 文件 | 职责 |
+| --- | --- |
+| `事件总线.h` | 游戏内事件总线 |
+| `生涯记录.h` | 生涯 / 战绩记录 |
+| `配置装载.h` | 配置读取 |
+
+### 2.3 entity（实体与成长）
+
+| 文件 | 职责 |
+| --- | --- |
+| `实体.h` | 游戏实体 |
+| `成长.h` | 成长数值 |
+
+### 2.4 foundation（公共基础）
+
+| 文件 | 职责 |
+| --- | --- |
+| `事件词汇.h` | 事件名与载荷约定 |
+| `公共类型.h` | 公共类型别名 |
+| `前置头文件包含.h` | 统一预编译头 |
+| `常量表.h` | 游戏常量 |
+| `界面文案.h` | 界面文本 |
+| `视口.h` | 视口与分辨率 |
+| `设置数据.h` | 用户设置数据 |
+
+### 2.5 presentation（呈现）
+
+| 文件 | 职责 |
+| --- | --- |
+| `渲染上下文.h` / `渲染器.h` | 渲染器持有与每帧绘制 |
+| `几何体.h` | 程序化几何与图元 |
+| `地形.h` | 地形绘制 |
+| `特效.h` | 弹幕与命中特效 |
+| `界面.h` / `设置界面.h` / `升级界面.h` | ImGui 界面 |
+| `配色.h` | 配色方案 |
+
+### 2.6 system（游戏系统）
+
+| 文件 | 职责 |
+| --- | --- |
+| `帧推进.h` | 帧步进 |
+| `战斗系统.h` | 战斗判定 |
+| `武器.h` | 武器与射击 |
+| `波次系统.h` | 波次生成 |
+| `Boss系统.h` | Boss 行为 |
+| `成长系统.h` | 成长结算 |
+
+### 2.7 world（世界）
+
+| 文件 | 职责 |
+| --- | --- |
+| `世界.h` | 世界状态与关卡容器 |
+
+---
+
+## 三、依赖
 
 | 依赖 | 说明 |
 | --- | --- |
@@ -35,31 +106,24 @@ Stardust-Danmaku/
 | 第三方 | Json、glfw、bullet3、Sol2、Lua、SDL3、VMA、Vulkan（随引擎依赖提供） |
 | Dear ImGui | 核心 + SDL3 / Vulkan 后端（与测试层同一份副本） |
 
-> 引擎静态库为 Release（/MD）产物，本作统一使用 `MultiThreadedDLL`；Release 与 Debug 的 CRT 口径必须一致。
+> 引擎静态库为 Release（/MD）产物，本作统一使用 `MultiThreadedDLL`；Release / Debug 的 CRT 口径必须一致。
 
 ---
 
-## 三、构建
+## 四、构建
 
 ```powershell
 cmake -S . -B build -G "Visual Studio 18 2026" -A x64
 cmake --build build --config Release
 ```
 
-> 需要在 Visual Studio 开发人员环境中执行；需先准备好 `external/silver_era` 的引擎产物。
-
----
-
-## 四、运行资源
-
-- `assets/`：关卡与美术资源。
-- 引擎着色器：随 `external/silver_era` 提供的 SPIR-V，与可执行文件同目录部署。
+> 需在 Visual Studio 开发人员环境中执行；需先准备好 `external/silver_era` 的引擎产物。着色器随可执行文件同目录部署。
 
 ---
 
 ## 五、文档
 
-开发过程文档见本仓库 `Doc` 分支（截图、崩溃与调试记录、任务报告、项目导航）。
+开发过程文档见本仓库 `Doc` 分支：截图、崩溃与调试记录、任务报告、项目导航。
 
 ## 六、相关仓库
 
