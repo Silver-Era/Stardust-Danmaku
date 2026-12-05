@@ -33,7 +33,7 @@ namespace Stardust_Barrage
         {
         public:
                 //接入事件总线（发布阶段切换事件）
-                explicit Boss_System(engine::Event_Broker& broker);
+                explicit Boss_System(SilverEngine::Event_Broker& broker);
 
                 //禁止拷贝（含不可拷贝的事件节点）
                 Boss_System(const Boss_System&) = delete;
@@ -60,7 +60,7 @@ namespace Stardust_Barrage
                 //事件节点
                 Event_Node node;
                 //随机数生成器（引擎层 PCG32；供环形弹幕起始角与形态交替使用）
-                engine::Random_Generator<int64_t> rng;
+                SilverEngine::Random_Generator<int64_t> rng;
                 //阶段一"环形 / 扇形"交替的轮次计数（偶数轮环形，奇数轮扇形）
                 int pattern_turn = 0;
         };

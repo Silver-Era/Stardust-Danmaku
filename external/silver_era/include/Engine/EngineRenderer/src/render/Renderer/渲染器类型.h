@@ -27,10 +27,8 @@
 #include "Engine/EngineRenderer/src/render/Compute/计算数据.h"
 
 //游戏引擎命名空间
-namespace engine
+namespace SilverEngine
 {
-	//UI 通道（扩展公共头 渲染器_UI通道.h 定义；此处仅前置声明，保持本公共头零 Vulkan / SDL 类型）
-	class Ui_Channel_Context;
 	//原生 UI 上下文（完整定义见 用户界面.h，SDL / Vulkan-free）
 	class Ui_Context;
 	//帧输入聚合器（完整定义见公共扩展头 输入聚合.h，含 SDL3 类型）
@@ -74,6 +72,15 @@ namespace engine
 		bool validation = true;
 		//窗口是否隐藏（无头用例用；仍创建真实窗口与表面）
 		bool hidden = false;
+		/*
+		进程级设备共享（默认开启）
+		true：同一进程内所有渲染器共享一套 Vulkan 实例 / 物理设备 / 逻辑设备 / 队列，
+		      仅窗口表面、交换链与内存分配器仍各自持有（多渲染器宿主与测试跑批可显著降低初始化成本）；
+		false：每个渲染器独占一套设备（实例级隔离），用于需要独立设备状态或故障隔离的场景。
+		共享模式下要求同进程内校验层开关一致；实例扩展不兼容或既有呈现队列族无法呈现到本次表面时，
+		该渲染器自动退回独占模式（见 Device_Context）。
+		*/
+		bool device_shared = true;
 		//超采样抗锯齿倍率（1 = 关闭；2..4 = N×N SSAA；默认 1 保持既有画面逐字节不变）
 		uint32_t ssaa_factor = 1;
 		//多重采样抗锯齿采样数（第九十六轮；1 = 关闭，2/4/8 = MSAA；默认 1 保持既有画面逐字节不变）
@@ -612,6 +619,63 @@ namespace engine
 		float rotation_deg[3] = { 0.0f, 0.0f, 0.0f };
 	};
 
+	//骨架与片段（完整定义见 Animation / 系统层骨骼模块；此处仅前置声明，保持本公共头零资产解析依赖）
+	class Skeleton_Asset;
+	struct Animation_Clip;
+
+	/*
+	演员动画登记（方向十 · 收敛轮 861）
+	场景装配按关卡 `skeleton` / `anim` 声明创建：持有骨架与片段，记录调色板区间与播放时间。
+	本结构只保存纯数据与共享指针，不持有 GPU 句柄；调色板区间由门面分配并回收。
+	*/
+	struct Asset_Actor
+	{
+		//演员名（关卡内唯一）
+		std::string name;
+		//调色板区间起始偏移（门面登记键）
+		uint32_t palette_offset = 0;
+		//骨骼数（与区间分配时一致）
+		uint32_t bone_count = 0;
+		//骨架（装配时加载；空表示未装载）
+		std::shared_ptr<const Skeleton_Asset> skeleton;
+		//动画片段（`anim` 行；空表示无片段，按绑定姿态写调色板）
+		std::shared_ptr<const Animation_Clip> clip;
+		//播放时间（秒；无片段时保持 0）
+		float time_seconds = 0.0f;
+		//是否循环播放
+		bool loop = true;
+		/*
+		播放控制（方向十 · 收敛轮 871）
+		speed 为时间推进倍率（0..8）；paused 为真时时间不推进但保留当前姿态；
+		跳转由装配层接口写入 time_seconds 并同步过渡源时间。
+		*/
+		float speed = 1.0f;
+		//是否暂停
+		bool paused = false;
+		/*
+		过渡状态（方向十 · 收敛轮 865）
+		blend_from 非空时按 blend_weight（0 = 源片段，1 = 当前片段）混合两份姿态；
+		权重按 blend_speed（每秒增量）推进，到 1 后自动清空源片段。
+		*/
+		std::shared_ptr<const Animation_Clip> blend_from;
+		//过渡源片段播放时间（秒）
+		float blend_from_time = 0.0f;
+		//过渡权重（0..1）
+		float blend_weight = 1.0f;
+		//过渡速度（每秒权重增量；0 = 无过渡）
+		float blend_speed = 0.0f;
+		/*
+		叠加层（方向十 · 收敛轮 872）
+		overlay_clip 非空且 overlay_weight > 0 时，其相对绑定姿态的偏移叠加到主片段姿态；
+		过渡进行中优先走双片段混合，叠加层暂不参与（避免两套混合语义叠加）。
+		*/
+		std::shared_ptr<const Animation_Clip> overlay_clip;
+		//叠加层播放时间（秒）
+		float overlay_time = 0.0f;
+		//叠加层权重（0..1）
+		float overlay_weight = 0.0f;
+	};
+
 	/*
 	场景绘制清单（第四百二十四轮）
 	由应用层装配后交给渲染层：`objects` 按装配顺序给出待绘制对象，
@@ -625,5 +689,7 @@ namespace engine
 		std::vector<Mesh_Handle> meshes;
 		//本次创建的材质（同上）
 		std::vector<Material_Handle> materials;
+		//演员动画登记（方向十 · 收敛轮 861；由装配层创建并释放调色板区间）
+		std::vector<Asset_Actor> actors;
 	};
 }

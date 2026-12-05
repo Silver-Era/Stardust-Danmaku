@@ -30,8 +30,13 @@ namespace Stardust_Barrage
                 //构造
                 Upgrade_Panel(void) = default;
 
+                //构建常驻控件（幂等；须在界面分层预留后调用）
+                void build(void);
+                //同步浮层显隐（关闭时隐藏全部控件）
+                void set_visible(bool visible);
+
                 //绘制并处理交互：返回被点中的候选下标（0 起），本次无选择返回 -1
-                int draw(const Progression_System& prog) const;
+                int draw(const Progression_System& prog);
         };
 }
 

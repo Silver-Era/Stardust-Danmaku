@@ -115,9 +115,9 @@ namespace Stardust_Barrage
                 vector<pebble> pebbles;
 
                 //河道静态网格（浅滩 / 河面 / 水光）
-                engine::Mesh_Handle bank_mesh = 0;
-                engine::Mesh_Handle water_mesh = 0;
-                engine::Mesh_Handle glow_mesh = 0;
+                SilverEngine::Mesh_Handle bank_mesh = 0;
+                SilverEngine::Mesh_Handle water_mesh = 0;
+                SilverEngine::Mesh_Handle glow_mesh = 0;
                 //河道网格是否需要重建
                 bool mesh_dirty = true;
 
@@ -127,7 +127,7 @@ namespace Stardust_Barrage
                 float phase_width = 0.0f;
 
                 //随机数生成器（引擎层 PCG32，按整数类型取随机数）
-                engine::Random_Generator<int64_t> rng;
+                SilverEngine::Random_Generator<int64_t> rng;
         };
 }
 

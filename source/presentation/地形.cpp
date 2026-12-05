@@ -75,7 +75,7 @@ namespace
         constexpr float blade_base_y = -0.5f;
 
         //往网格数据追加一个贴地四边形（两个三角，法线一律朝上）
-        void append_ground_quad(engine::Mesh_Data& data, float left0, float right0,
+        void append_ground_quad(SilverEngine::Mesh_Data& data, float left0, float right0,
                 float left1, float right1, float z0, float z1, float y)
         {
                 //本四边形首个顶点的下标
@@ -300,7 +300,7 @@ void Terrain::build_pebbles(void)
 void Terrain::rebuild_meshes(void)
 {
         //释放旧网格
-        engine::Renderer* renderer = render_ctx::renderer();
+        SilverEngine::Renderer* renderer = render_ctx::renderer();
         if (renderer != nullptr)
         {
                 if (bank_mesh != 0)
@@ -322,9 +322,9 @@ void Terrain::rebuild_meshes(void)
         }
 
         //三层条带（浅滩 / 河面 / 水光）
-        engine::Mesh_Data bank_data;
-        engine::Mesh_Data water_data;
-        engine::Mesh_Data glow_data;
+        SilverEngine::Mesh_Data bank_data;
+        SilverEngine::Mesh_Data water_data;
+        SilverEngine::Mesh_Data glow_data;
 
         constexpr float bank_extra = setting::river_bank_extra;
 
@@ -452,7 +452,7 @@ void Terrain::draw_ground(void)
                 batch.insert(batch.end(), transform, transform + 16);
         }
 
-        const engine::Mesh_Handle disc = render_ctx::mesh_disc();
+        const SilverEngine::Mesh_Handle disc = render_ctx::mesh_disc();
         const uint32_t dark_count = static_cast<uint32_t>(dark_batch.size() / 16u);
         if (dark_count > 0)
                 render_ctx::draw_instanced(disc, render_ctx::material_get(color_grass_patch_dark),
@@ -475,7 +475,7 @@ void Terrain::draw_river(void)
         //水光（加性、不写深度）
         if (glow_mesh != 0)
         {
-                engine::Material_Handle glow = render_ctx::material_get(color_river_glow, true, false, 0.05f);
+                SilverEngine::Material_Handle glow = render_ctx::material_get(color_river_glow, true, false, 0.05f);
                 render_ctx::draw(glow_mesh, glow, nullptr);
         }
 }
@@ -536,7 +536,7 @@ void Terrain::draw_plants(void)
         }
 
         //叶片网格（双面，避免侧视时消失）
-        const engine::Mesh_Handle blade_mesh = render_ctx::mesh_blade();
+        const SilverEngine::Mesh_Handle blade_mesh = render_ctx::mesh_blade();
         for (int tone = 0; tone < 3; ++tone)
         {
                 const uint32_t count = static_cast<uint32_t>(batches[tone].size() / 16u);
@@ -596,7 +596,7 @@ void Terrain::draw_pebbles(void)
                 batch.insert(batch.end(), transform, transform + 16);
         }
 
-        const engine::Mesh_Handle sphere = render_ctx::mesh_sphere();
+        const SilverEngine::Mesh_Handle sphere = render_ctx::mesh_sphere();
         for (int tone = 0; tone < 3; ++tone)
         {
                 const uint32_t count = static_cast<uint32_t>(batches[tone].size() / 16u);

@@ -48,10 +48,10 @@ namespace Stardust_Barrage
                 //范围查询：取回与"以 center 为心、radius 为半径的方形"相交的全部区块
                 //注意：只查既有区块（不建树、不分配），区块句柄随容器析构自动释放
                 void query_range(const vec2& center, float radius,
-                        vector<engine::Tree_Chunk_Data<chunk_entities>>& out);
+                        vector<SilverEngine::Tree_Chunk_Data<chunk_entities>>& out);
 
                 //释放查询返回的区块集合（句柄为 shared_ptr，此处只负责清空容器）
-                static void release_chunks(vector<engine::Tree_Chunk_Data<chunk_entities>>& chunks);
+                static void release_chunks(vector<SilverEngine::Tree_Chunk_Data<chunk_entities>>& chunks);
 
                 //当前帧戳
                 uint32_t frame_stamp(void) const;
@@ -63,7 +63,7 @@ namespace Stardust_Barrage
                 void insert(const vec2& pos, uint32_t id, bool is_enemy);
 
                 //引擎四叉树管理器（载荷为区块实体集合）
-                engine::Quadtree_Manager<chunk_entities> manager;
+                SilverEngine::Quadtree_Manager<chunk_entities> manager;
                 //帧戳
                 uint32_t stamp = 0;
         };

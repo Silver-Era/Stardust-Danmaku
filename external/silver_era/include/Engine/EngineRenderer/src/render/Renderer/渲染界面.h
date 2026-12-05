@@ -3,11 +3,12 @@
 #include "渲染器类型.h"
 
 //游戏引擎命名空间
-namespace engine
+namespace SilverEngine
 {
 	struct Render_Core_Context;
 	class Renderer;
 	struct Ui_State;
+	struct Ui_Render_Stats;
 
 	/*
 	渲染器域：界面
@@ -23,13 +24,12 @@ namespace engine
 		Render_Ui& operator=(const Render_Ui&) = delete;
 
 		//=== 原界面域接口方法（签名原样照抄）===
-		/*
-		UI 通道（供上层接入 ImGui Vulkan 后端）
-		返回渲染层持有的 UI 通道（完整定义见 渲染器_UI通道.h）；未初始化时返回空。
-		*/
-		Ui_Channel_Context* ui_channel(void);
 		//原生 UI 上下文（保留模式控件树；未初始化时返回空）
 		Ui_Context* ui_context(void);
+		//最近一帧 UI 绘制统计（第八百九十九轮；未初始化时返回全零）
+		const Ui_Render_Stats& ui_render_stats(void) const;
+		//UI 文本几何 / 文本块布局缓存容量设置（钳到 [1,1024]，清空既有缓存；第九百一十二轮）
+		void ui_text_cache_limits_set(uint32_t text_capacity, uint32_t block_capacity);
 		//帧输入聚合器（渲染层自持原始输入；未初始化时返回空）
 		Input_Aggregator* input_aggregator(void);
 		//系统输入 / UI 事件终端（供应用层绑定中转站）
@@ -66,6 +66,16 @@ namespace engine
 			const Text_Layout& layout);
 		//取该字体累计被跳过的码点数（诊断；句柄无效返回 0）
 		uint64_t font_skipped_codepoints(uint64_t font) const;
+		/*
+		取字形图集尺寸（诊断；第九百七十轮）
+		句柄无效返回假并把两出参置 0；成功写出当前宽度 / 高度（像素）。
+		*/
+		bool font_atlas_size(uint64_t font, uint32_t& width_out, uint32_t& height_out) const;
+		/*
+		取图集扩容与退役统计（诊断；第九百七十八轮）
+		grow_out = 扩容成功次数，retired_out = 当前退役纹理数；句柄无效返回假并把两出参置 0。
+		*/
+		bool font_atlas_stats(uint64_t font, uint32_t& grow_out, uint32_t& retired_out) const;
 		//文字网格缓存命中次数（自 init 起累计）
 		uint64_t text_cache_hits(void) const;
 		//文字网格缓存未命中次数（自 init 起累计）

@@ -32,25 +32,25 @@ namespace Stardust_Barrage
         {
         public:
                 //接入：注册接入动作、发送通道、接收入口，取密钥并完成订阅
-                Event_Node(engine::Event_Broker& broker, const string& module_name,
-                        const vector<engine::Event>& needed_events,
-                        const function<void(shared_ptr<engine::Event>)>& handler);
+                Event_Node(SilverEngine::Event_Broker& broker, const string& module_name,
+                        const vector<SilverEngine::Event>& needed_events,
+                        const function<void(shared_ptr<SilverEngine::Event>)>& handler);
 
                 //禁止拷贝（终端不可拷贝，含 unique_ptr 成员）
                 Event_Node(const Event_Node&) = delete;
                 Event_Node& operator=(const Event_Node&) = delete;
 
                 //构造事件（发送者即本节点模块名）
-                shared_ptr<engine::Event> build_event(const string& category, const string& tag);
+                shared_ptr<SilverEngine::Event> build_event(const string& category, const string& tag);
                 //发送事件
-                bool send(shared_ptr<engine::Event> evt);
+                bool send(shared_ptr<SilverEngine::Event> evt);
 
                 //模块名
                 const string& name(void) const;
 
         private:
                 //事件终端
-                engine::Event_Terminal terminal;
+                SilverEngine::Event_Terminal terminal;
                 //密钥
                 int64_t acl_key = 0;
                 //模块名
@@ -71,7 +71,7 @@ namespace Stardust_Barrage
         {
         public:
                 //接入事件总线
-                explicit Score_Board(engine::Event_Broker& broker);
+                explicit Score_Board(SilverEngine::Event_Broker& broker);
 
                 //总得分（含连击加成）
                 int score(void) const;
@@ -94,7 +94,7 @@ namespace Stardust_Barrage
 
         private:
                 //事件处理
-                void on_event(shared_ptr<engine::Event> evt);
+                void on_event(shared_ptr<SilverEngine::Event> evt);
 
                 //总得分
                 int score_num = 0;
@@ -124,7 +124,7 @@ namespace Stardust_Barrage
         {
         public:
                 //接入事件总线
-                explicit Combat_Stats(engine::Event_Broker& broker);
+                explicit Combat_Stats(SilverEngine::Event_Broker& broker);
 
                 //累计命中次数
                 int hit_count(void) const;
@@ -143,7 +143,7 @@ namespace Stardust_Barrage
 
         private:
                 //事件处理
-                void on_event(shared_ptr<engine::Event> evt);
+                void on_event(shared_ptr<SilverEngine::Event> evt);
 
                 //累计命中次数
                 int hits = 0;
@@ -173,7 +173,7 @@ namespace Stardust_Barrage
         {
         public:
                 //接入事件总线
-                explicit Hud_Notice(engine::Event_Broker& broker);
+                explicit Hud_Notice(SilverEngine::Event_Broker& broker);
 
                 //提示条目
                 struct notice
@@ -193,7 +193,7 @@ namespace Stardust_Barrage
 
         private:
                 //事件处理
-                void on_event(shared_ptr<engine::Event> evt);
+                void on_event(shared_ptr<SilverEngine::Event> evt);
                 //追加提示
                 void push(const string& text);
 

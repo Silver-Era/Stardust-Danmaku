@@ -40,7 +40,7 @@ namespace Stardust_Barrage::config
 {
         //装载设置：先走引擎 Config_Loader，未送达则回退直接读取文件
         //至少一条通路成功返回 true
-        bool load(engine::Event_Broker& broker);
+        bool load(SilverEngine::Event_Broker& broker);
 
         //标记设置已改动：安排一次延迟写回
         void mark_dirty(void);

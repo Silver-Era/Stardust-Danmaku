@@ -29,8 +29,8 @@ namespace
 }
 
 //接入事件总线
-Boss_System::Boss_System(engine::Event_Broker& broker)
-        : node(broker, "Boss_System", vector<engine::Event>{}, nullptr)
+Boss_System::Boss_System(SilverEngine::Event_Broker& broker)
+        : node(broker, "Boss_System", vector<SilverEngine::Event>{}, nullptr)
 {
         //纯发送方：只发布阶段切换事件，不订阅任何事件
 }
@@ -196,7 +196,7 @@ void Boss_System::fire_at_angle(const enemy& boss, Entity_Store& store, float an
 //发布阶段切换事件
 void Boss_System::publish_boss_phase(int phase, float hp_ratio, const vec2& pos)
 {
-        shared_ptr<engine::Event> evt = node.build_event(event_category_combat,
+        shared_ptr<SilverEngine::Event> evt = node.build_event(event_category_combat,
                 event_tag_boss_phase);
 
         //引擎 build 内部 new(nothrow)，分配失败返回空指针，必须判空

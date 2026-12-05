@@ -283,7 +283,7 @@ namespace
 //========================================================================
 
 //构造：注入事件总线（特效节点在成员 effects 内完成订阅）
-Renderer::Renderer(engine::Event_Broker& broker)
+Renderer::Renderer(SilverEngine::Event_Broker& broker)
         : effects(broker)
 {
 }
@@ -351,7 +351,7 @@ void Renderer::draw_drops(std::span<drop> list) const
 
         //本体三批（微发光 0.7，卡通暗部暖棕）
         const Color body_tone[3] = { color_drop_small, color_drop_medium, color_drop_large };
-        const engine::Mesh_Handle octahedron_mesh = render_ctx::mesh_octahedron();
+        const SilverEngine::Mesh_Handle octahedron_mesh = render_ctx::mesh_octahedron();
         for (int slot = 0; slot < 3; ++slot)
         {
                 const uint32_t count = static_cast<uint32_t>(body_batches[slot].size() / 16u);
@@ -363,7 +363,7 @@ void Renderer::draw_drops(std::span<drop> list) const
         }
 
         //光斑三批（加性、不写深度）
-        const engine::Mesh_Handle disc_mesh = render_ctx::mesh_disc();
+        const SilverEngine::Mesh_Handle disc_mesh = render_ctx::mesh_disc();
         for (int slot = 0; slot < 3; ++slot)
         {
                 const uint32_t count = static_cast<uint32_t>(pool_batches[slot].size() / 16u);
@@ -412,7 +412,7 @@ void Renderer::draw_projectiles(std::span<projectile> list) const
         //两批本体（玩家弹更亮，自发光克制在 1.5 以内防过曝）
         const Color tone[2] = { color_shot_player, color_shot_enemy };
         constexpr float emissive[2] = { 1.4f, 1.2f };
-        const engine::Mesh_Handle octahedron_mesh = render_ctx::mesh_octahedron();
+        const SilverEngine::Mesh_Handle octahedron_mesh = render_ctx::mesh_octahedron();
         for (int slot = 0; slot < 2; ++slot)
         {
                 const uint32_t count = static_cast<uint32_t>(body_batches[slot].size() / 16u);
@@ -830,15 +830,15 @@ void Renderer::draw_enemies(const frame_view& view) const
         }
 
         //---------- 统一提交实例化批次 ----------
-        const engine::Mesh_Handle sphere_mesh = render_ctx::mesh_sphere();
-        const engine::Mesh_Handle octahedron_mesh = render_ctx::mesh_octahedron();
-        const engine::Mesh_Handle torus_mesh = render_ctx::mesh_torus();
-        const engine::Mesh_Handle cone_mesh = render_ctx::mesh_cone();
-        const engine::Mesh_Handle cylinder_mesh = render_ctx::mesh_cylinder();
+        const SilverEngine::Mesh_Handle sphere_mesh = render_ctx::mesh_sphere();
+        const SilverEngine::Mesh_Handle octahedron_mesh = render_ctx::mesh_octahedron();
+        const SilverEngine::Mesh_Handle torus_mesh = render_ctx::mesh_torus();
+        const SilverEngine::Mesh_Handle cone_mesh = render_ctx::mesh_cone();
+        const SilverEngine::Mesh_Handle cylinder_mesh = render_ctx::mesh_cylinder();
 
         //提交一对"常色 / 闪白"批次（同网格同材质族）
-        auto submit_pair = [](engine::Mesh_Handle mesh, const batch_pair& batch,
-                engine::Material_Handle normal_material, engine::Material_Handle flash_material)
+        auto submit_pair = [](SilverEngine::Mesh_Handle mesh, const batch_pair& batch,
+                SilverEngine::Material_Handle normal_material, SilverEngine::Material_Handle flash_material)
         {
                 const uint32_t normal_count = static_cast<uint32_t>(batch[0].size() / 16u);
                 if (normal_count > 0)
@@ -851,11 +851,11 @@ void Renderer::draw_enemies(const frame_view& view) const
         };
 
         //闪白材质（普通 / 核心 / 精英三档卡通暗部）
-        engine::Material_Handle flash_body = render_ctx::material_get(
+        SilverEngine::Material_Handle flash_body = render_ctx::material_get(
                 color_flash, false, true, 0.0f, false, true, 2.0f, 0.35f, 0.0f, tint_body);
-        engine::Material_Handle flash_core = render_ctx::material_get(
+        SilverEngine::Material_Handle flash_core = render_ctx::material_get(
                 color_flash, false, true, 0.8f, false, true, 2.0f, 0.35f, 0.0f, tint_core);
-        engine::Material_Handle flash_elite = render_ctx::material_get(
+        SilverEngine::Material_Handle flash_elite = render_ctx::material_get(
                 color_flash, false, true, 0.0f, false, true, 3.0f, 0.4f, 0.0f, tint_elite);
 
         //普通小兵
@@ -1090,7 +1090,7 @@ void Renderer::draw_contact_shadows(const frame_view& view) const
                 push_transform(batches[slot], position, 0.0f, -pi * 0.5f, scale);
         }
 
-        const engine::Mesh_Handle disc_mesh = render_ctx::mesh_disc();
+        const SilverEngine::Mesh_Handle disc_mesh = render_ctx::mesh_disc();
         constexpr unsigned char alpha[3] = { 120, 72, 52 };
         for (int slot = 0; slot < 3; ++slot)
         {
@@ -1139,7 +1139,7 @@ void Renderer::draw_play(const frame_view& view)
         表现就是玩家能跑、镜头不动。故所有可能更新点光源的绘制完成后再定位相机，
         并叠加震动偏移（view::follow 已在逻辑帧推进时更新焦点）。
         */
-        engine::Renderer* renderer = render_ctx::renderer();
+        SilverEngine::Renderer* renderer = render_ctx::renderer();
         if (renderer != nullptr)
         {
                 const vec2& focus = view::focus();
@@ -1463,11 +1463,8 @@ void Renderer::draw_notices(void) const
                         static_cast<unsigned char>(alpha * 235.0f) };
 
                 //右对齐排版
-                const float text_w = render_ctx::ui_text_width(item.text.c_str(),
-                        hud_notice_size);
-                const float text_x = view::layout_width() - hud_margin - text_w;
-
-                render_ctx::ui_text(item.text.c_str(), text_x, y, hud_notice_size, tone);
+                render_ctx::ui_text(item.text.c_str(), view::layout_width() - hud_margin, y,
+                        hud_notice_size, tone, 2);
 
                 y += hud_notice_gap;
                 if (++count >= setting::notice_cap)

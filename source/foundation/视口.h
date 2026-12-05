@@ -27,7 +27,7 @@
 namespace Stardust_Barrage::view
 {
         //注入渲染器（应用层在渲染器初始化后调用；视口据此读取尺寸与下发相机）
-        void bind_renderer(engine::Renderer* renderer);
+        void bind_renderer(SilverEngine::Renderer* renderer);
 
         //初始化（必须在渲染器初始化之后调用）：应用窗口设置并同步相机
         void init(void);

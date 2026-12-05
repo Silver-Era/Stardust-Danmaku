@@ -11,7 +11,7 @@
 
 /*
 渲染器
-以白银纪元渲染核心绘制游玩画面，并以 Dear ImGui 绘制抬头显示（HUD）
+以白银纪元渲染核心绘制游玩画面，并以引擎原生 UI 绘制抬头显示（HUD）
 
 严格约束（见执行计划"渲染层只读世界、不反向改状态"）：
 <1>本模块只读实体与统计，不修改任何游戏状态，不持有任何系统对象的引用
@@ -22,7 +22,7 @@
 <4>容器形参沿用非 const 引用（历史接口），本模块以"只读约定"代替语言层面的 const 保护
 <5>三维坐标映射：游戏世界 (x, y) 映射到 (x, 0, y)，地面平面为 y=0，3D 的 y 轴为高度
 <6>两段绘制：draw_play 只登记三维绘制项（须在主循环内、frame_render 之前调用）；
-   draw_hud 在 ImGui 帧内绘制界面层（由渲染上下文的 UI 回调调用）
+   draw_hud 在每帧界面构建阶段绘制界面层（由主循环的界面函数调用）
 */
 
 namespace Stardust_Barrage
@@ -64,7 +64,7 @@ namespace Stardust_Barrage
         {
         public:
                 //构造并接入事件总线（供内部特效模块订阅命中 / 击杀 / 受击）
-                explicit Renderer(engine::Event_Broker& broker);
+                explicit Renderer(SilverEngine::Event_Broker& broker);
 
                 //推进表现层一帧（衰减粒子 / 冲击环 / 震动 / 红闪）
                 void advance(float dt);
@@ -74,7 +74,7 @@ namespace Stardust_Barrage
                 //登记本帧三维绘制项（在主循环内、frame_render 之前调用）
                 void draw_play(const frame_view& view);
 
-                //在 ImGui 帧内绘制界面层（HUD / 提示 / 伤害数字 / 红闪 / 帧率）
+                //在每帧界面构建阶段绘制界面层（HUD / 提示 / 伤害数字 / 红闪 / 帧率）
                 void draw_hud(void);
 
         private:

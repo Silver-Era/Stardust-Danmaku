@@ -13,7 +13,7 @@
 若做成第四种 game_state，则"从哪来、回哪去"要额外记账，反而更复杂。
 
 坐标系（关键）：
-面板由 Dear ImGui 绘制，窗口位置与尺寸按"设计单位 × 缩放系数"换算为屏幕像素；
+面板由引擎原生 UI 绘制，窗口位置与尺寸按"设计单位 × 缩放系数"换算为屏幕像素；
 缩放系数取"界面缩放 / 按宽装得下 / 按高装得下"三者最小值，保证窄窗口下面板完整可见。
 
 实时生效与持久化：
@@ -52,6 +52,11 @@ namespace Stardust_Barrage
                 void close(void);
                 //是否处于打开状态
                 bool visible(void) const;
+
+                //构建常驻控件（幂等；须在界面分层预留后调用）
+                void build(void);
+                //同步浮层显隐（关闭时隐藏全部控件）
+                void set_visible(bool visible);
 
                 //绘制并处理交互，返回本次产生的界面动作
                 settings_action draw(void);

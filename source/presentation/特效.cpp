@@ -121,17 +121,17 @@ namespace
 //========================================================================
 
 //接入事件总线
-Effects::Effects(engine::Event_Broker& broker)
+Effects::Effects(SilverEngine::Event_Broker& broker)
         : node(broker, "Effects",
-                { engine::Event("", "", event_category_combat, event_tag_hit),
-                  engine::Event("", "", event_category_combat, event_tag_death),
-                  engine::Event("", "", event_category_combat, event_tag_hurt),
-                  engine::Event("", "", event_category_combat, event_tag_fire),
-                  engine::Event("", "", event_category_combat, event_tag_boss_spawn),
-                  engine::Event("", "", event_category_combat, event_tag_boss_phase),
-                  engine::Event("", "", event_category_progression, event_tag_level_up),
-                  engine::Event("", "", event_category_progression, event_tag_pickup) },
-                [this](shared_ptr<engine::Event> evt)
+                { SilverEngine::Event("", "", event_category_combat, event_tag_hit),
+                  SilverEngine::Event("", "", event_category_combat, event_tag_death),
+                  SilverEngine::Event("", "", event_category_combat, event_tag_hurt),
+                  SilverEngine::Event("", "", event_category_combat, event_tag_fire),
+                  SilverEngine::Event("", "", event_category_combat, event_tag_boss_spawn),
+                  SilverEngine::Event("", "", event_category_combat, event_tag_boss_phase),
+                  SilverEngine::Event("", "", event_category_progression, event_tag_level_up),
+                  SilverEngine::Event("", "", event_category_progression, event_tag_pickup) },
+                [this](shared_ptr<SilverEngine::Event> evt)
                 {
                         //回调穿越引擎分发层：载荷类型不符等异常一旦抛出即进程终止（无日志闪退），
                         //故就地吞没，畸形事件按忽略处理
@@ -423,7 +423,7 @@ void Effects::trigger_shake(float strength)
 //========================================================================
 
 //事件处理
-void Effects::on_event(shared_ptr<engine::Event> evt)
+void Effects::on_event(shared_ptr<SilverEngine::Event> evt)
 {
         //空事件与空载荷一律忽略
         if (evt == nullptr || !evt->config.is_object())
@@ -620,7 +620,7 @@ void Effects::draw_background(void) const
 
         //三档亮度（加法混合，亮档更醒目）
         constexpr unsigned char star_alpha[3] = { 130, 180, 225 };
-        const engine::Mesh_Handle star_mesh = render_ctx::mesh_octahedron();
+        const SilverEngine::Mesh_Handle star_mesh = render_ctx::mesh_octahedron();
         for (int tier = 0; tier < 3; ++tier)
         {
                 const uint32_t count = static_cast<uint32_t>(star_batches[tier].size() / 16u);
@@ -694,7 +694,7 @@ void Effects::draw_glow(std::span<projectile> list) const
         }
 
         //光晕（加性、不写深度；暴击批更亮）
-        const engine::Mesh_Handle sphere = render_ctx::mesh_sphere();
+        const SilverEngine::Mesh_Handle sphere = render_ctx::mesh_sphere();
         constexpr float glow_strength[4] = { 0.16f, 0.24f, 0.16f, 0.24f };
         for (int batch_index = 0; batch_index < 4; ++batch_index)
         {
@@ -708,7 +708,7 @@ void Effects::draw_glow(std::span<projectile> list) const
         }
 
         //拖尾（六批各自的透明度形成渐隐）
-        const engine::Mesh_Handle cube = render_ctx::mesh_cube();
+        const SilverEngine::Mesh_Handle cube = render_ctx::mesh_cube();
         constexpr float trail_strength[6] = { 0.55f, 0.32f, 0.16f, 0.40f, 0.22f, 0.10f };
         for (int batch_index = 0; batch_index < 6; ++batch_index)
         {
@@ -817,7 +817,7 @@ void Effects::draw_world(void) const
                 batch.insert(batch.end(), transform, transform + 16);
         }
 
-        const engine::Mesh_Handle sphere = render_ctx::mesh_sphere();
+        const SilverEngine::Mesh_Handle sphere = render_ctx::mesh_sphere();
         for (const auto& entry : batches)
         {
                 //还原颜色与桶对应透明度（最低 40，最高 240）

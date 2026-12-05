@@ -5,17 +5,15 @@
 
 //Vulkan / SDL3 只在本实现文件内出现
 #include <SDL3/SDL.h>
-#include "Engine/EngineRenderer/src/render/Renderer/渲染器_UI通道.h"
-
-//Dear ImGui 与两条后端
-#include "imgui.h"
-#include "imgui_impl_sdl3.h"
-#include "imgui_impl_vulkan.h"
+#include <filesystem>
+//渲染层输入聚合器（帧快照的读取入口）
+#include "Engine/EngineRenderer/src/render/Input/输入聚合.h"
 
 /*
 渲染上下文实现
-<1>渲染器与 ImGui 都是进程内唯一实例，故以文件级静态状态持有
-<2>事件回调与 UI 回调都是 C 函数指针，通过静态变量取回会话数据
+<1>渲染器是进程内唯一实例，故以文件级静态状态持有
+<2>界面层统一走引擎原生 UI：每帧重建 HUD 节点，常驻交互层只构建一次
+<3>输入直接读取渲染层自持的帧输入快照，键位编码与 SDL 扫描码一致
 */
 
 using namespace Stardust_Barrage;
@@ -24,13 +22,9 @@ using namespace Stardust_Barrage::render_ctx;
 namespace
 {
         //渲染器实例（构造不创建 GPU 资源）
-        engine::Renderer g_renderer;
-        //UI 通道（渲染器持有，不拥有）
-        engine::Ui_Channel_Context* g_channel = nullptr;
+        SilverEngine::Renderer g_renderer;
         //是否已初始化
         bool g_ready = false;
-        //每帧 UI 绘制回调
-        std::function<void()> g_ui_draw;
 
         //上一帧间隔（秒）
         float g_dt = 0.0f;
@@ -39,26 +33,17 @@ namespace
         //上一帧时刻
         std::chrono::steady_clock::time_point g_last_time{};
 
-        //按键状态（索引即 SDL 扫描码）
-        std::array<bool, SDL_SCANCODE_COUNT> g_key_down{};
-        std::array<bool, SDL_SCANCODE_COUNT> g_key_pressed{};
-        //鼠标键状态（索引 1..8，对应 SDL_BUTTON_*）
-        std::array<bool, 9> g_mouse_down{};
-        std::array<bool, 9> g_mouse_pressed{};
-        //鼠标位置（窗口像素）
-        float g_mouse_x = 0.0f;
-        float g_mouse_y = 0.0f;
+        //本帧创建的 HUD 节点（下一帧开始时统一销毁）
+        std::vector<SilverEngine::Ui_Handle> g_hud_nodes;
+        //界面分层预留节点（首次构建常驻交互层时临时占用低位槽）
+        std::vector<SilverEngine::Ui_Handle> g_layer_reserve;
+        //常驻交互层是否已完成预留
+        bool g_layers_reserved = false;
+        //HUD 层预留槽位数（须覆盖单帧 HUD 节点峰值）
+        constexpr std::size_t hud_layer_capacity = 3072;
 
-        //鼠标键索引钳制到 1..8
-        int button_index(uint8_t button)
-        {
-                int index = static_cast<int>(button);
-                if (index < 1)
-                        index = 1;
-                if (index > 8)
-                        index = 8;
-                return index;
-        }
+        //像素高度 → 字体句柄（字号按 2 像素量化，避免连续字号撑爆图集）
+        std::unordered_map<int, uint64_t> g_font_handles;
 
         //收集候选中文字体路径
         std::vector<std::string> font_candidates(void)
@@ -78,227 +63,135 @@ namespace
                 return candidates;
         }
 
-        //小字号字体（界面控件与 HUD 常规文字；全中文）
-        ImFont* g_font_small = nullptr;
-        //大字号字体（标题 / 菜单主标题；按文案全集做子集，避免全中文大字图集过大）
-        ImFont* g_font_large = nullptr;
-        //大字号字体的码点范围（须存活到图集构建完成）
-        ImVector<ImWchar> g_large_ranges;
-
-        //把 UTF-8 字符串中的码点加入字形范围
-        void add_utf8_codepoints(ImFontGlyphRangesBuilder& builder, const char* text)
+        //业务颜色转原生 UI 颜色
+        SilverEngine::Ui_Color ui_color_of(const Color& color)
         {
-                const unsigned char* cursor = reinterpret_cast<const unsigned char*>(text);
-                while (*cursor != 0)
-                {
-                        unsigned int codepoint = 0;
-                        if (*cursor < 0x80)
-                        {
-                                codepoint = *cursor++;
-                        }
-                        else if ((*cursor & 0xE0) == 0xC0 && cursor[1] != 0)
-                        {
-                                codepoint = ((*cursor & 0x1Fu) << 6) | (cursor[1] & 0x3Fu);
-                                cursor += 2;
-                        }
-                        else if ((*cursor & 0xF0) == 0xE0 && cursor[1] != 0 && cursor[2] != 0)
-                        {
-                                codepoint = ((*cursor & 0x0Fu) << 12)
-                                        | ((cursor[1] & 0x3Fu) << 6) | (cursor[2] & 0x3Fu);
-                                cursor += 3;
-                        }
-                        else if ((*cursor & 0xF8) == 0xF0 && cursor[1] != 0 && cursor[2] != 0
-                                && cursor[3] != 0)
-                        {
-                                codepoint = ((*cursor & 0x07u) << 18)
-                                        | ((cursor[1] & 0x3Fu) << 12)
-                                        | ((cursor[2] & 0x3Fu) << 6) | (cursor[3] & 0x3Fu);
-                                cursor += 4;
-                        }
-                        else
-                                break;
-
-                        builder.AddChar(static_cast<ImWchar>(codepoint));
-                }
+                SilverEngine::Ui_Color out{};
+                out.r = static_cast<float>(color.r) / 255.0f;
+                out.g = static_cast<float>(color.g) / 255.0f;
+                out.b = static_cast<float>(color.b) / 255.0f;
+                out.a = static_cast<float>(color.a) / 255.0f;
+                return out;
         }
 
-        //加载中文字体（小字号全中文 + 大字号标题子集；失败时回退默认字体）
-        bool load_chinese_font(void)
+        //字号量化（钳到 [8, 96] 并取 2 的倍数）
+        int font_pixel_quantize(float pixel_height)
         {
-                ImGuiIO& io = ImGui::GetIO();
+                //非正值视为无效字号
+                if (!(pixel_height > 0.0f))
+                        return 0;
+                int pixel = static_cast<int>(pixel_height + 0.5f);
+                //下限与上限
+                if (pixel < 8)
+                        pixel = 8;
+                if (pixel > 96)
+                        pixel = 96;
+                //量化到 2 的倍数
+                pixel = (pixel + 1) / 2 * 2;
+                return pixel;
+        }
 
-                //小字号：中文全范围 + 界面符号
-                ImFontGlyphRangesBuilder full_builder;
-                full_builder.AddRanges(io.Fonts->GetGlyphRangesChineseFull());
-                full_builder.AddChar(0x266A);   //♪
-                full_builder.AddChar(0x2022);   //•
-                full_builder.AddChar(0x2026);   //…
-                full_builder.AddChar(0x2713);   //✓
-                ImVector<ImWchar> full_ranges;
-                full_builder.BuildRanges(&full_ranges);
+        //按像素高度取字体句柄（惰性加载并缓存；失败缓存 0 避免反复尝试）
+        uint64_t font_pixel_get(float pixel_height)
+        {
+                const int pixel = font_pixel_quantize(pixel_height);
+                //无效字号直接返回
+                if (pixel <= 0)
+                        return 0;
+                //命中缓存
+                const auto found = g_font_handles.find(pixel);
+                if (found != g_font_handles.end())
+                        return found->second;
 
+                uint64_t handle = 0;
                 for (const std::string& path : font_candidates())
                 {
                         std::error_code error;
+                        //若字体文件不存在则试下一个
                         if (!std::filesystem::is_regular_file(std::filesystem::path(path), error))
                                 continue;
-                        g_font_small = io.Fonts->AddFontFromFileTTF(path.c_str(), 22.0f, nullptr,
-                                full_ranges.Data);
-                        if (g_font_small != nullptr)
+                        //加载成功即采用
+                        if (g_renderer.ui().font_load_file(handle, path,
+                                static_cast<uint32_t>(pixel)) && handle != 0)
                                 break;
+                        handle = 0;
                 }
-
-                //小字号全部失败：回退内置字体
-                if (g_font_small == nullptr)
-                        g_font_small = io.Fonts->AddFontDefault();
-
-                //大字号：只收录文案全集里实际出现的码点（标题专用，图集可控）
-                ImFontGlyphRangesBuilder large_builder;
-                large_builder.AddRanges(io.Fonts->GetGlyphRangesDefault());
-                for (const char* item : text::all_texts)
-                        add_utf8_codepoints(large_builder, item);
-                large_builder.BuildRanges(&g_large_ranges);
-
-                for (const std::string& path : font_candidates())
-                {
-                        std::error_code error;
-                        if (!std::filesystem::is_regular_file(std::filesystem::path(path), error))
-                                continue;
-                        g_font_large = io.Fonts->AddFontFromFileTTF(path.c_str(), 64.0f, nullptr,
-                                g_large_ranges.Data);
-                        if (g_font_large != nullptr)
-                                break;
-                }
-
-                //大字号失败时退回小字号（标题会略小，但不会缺字）
-                if (g_font_large == nullptr)
-                        g_font_large = g_font_small;
-
-                io.FontDefault = g_font_small;
-                return g_font_small != nullptr;
+                g_font_handles.emplace(pixel, handle);
+                return handle;
         }
 
-        //应用中性深灰蓝主题（与画面自然色调一致，不与场景抢色）
-        void apply_theme(void)
+        //追加一个 HUD 面板（像素矩形；不参与命中测试）
+        SilverEngine::Ui_Handle hud_panel_add(float x, float y, float width, float height,
+                float radius, float border, const Color& fill, const Color* line)
         {
-                ImGuiStyle& style = ImGui::GetStyle();
-                ImVec4* colors = style.Colors;
-
-                colors[ImGuiCol_WindowBg]       = ImVec4(0.10f, 0.12f, 0.16f, 0.96f);
-                colors[ImGuiCol_ChildBg]        = ImVec4(0.13f, 0.16f, 0.21f, 0.92f);
-                colors[ImGuiCol_PopupBg]        = ImVec4(0.13f, 0.16f, 0.21f, 0.98f);
-                colors[ImGuiCol_Border]         = ImVec4(0.45f, 0.55f, 0.68f, 0.58f);
-                colors[ImGuiCol_Text]           = ImVec4(0.94f, 0.96f, 0.99f, 1.00f);
-                colors[ImGuiCol_TextDisabled]   = ImVec4(0.58f, 0.63f, 0.70f, 1.00f);
-                colors[ImGuiCol_FrameBg]        = ImVec4(0.17f, 0.21f, 0.26f, 1.00f);
-                colors[ImGuiCol_FrameBgHovered] = ImVec4(0.25f, 0.31f, 0.39f, 1.00f);
-                colors[ImGuiCol_FrameBgActive]  = ImVec4(0.33f, 0.41f, 0.51f, 1.00f);
-                colors[ImGuiCol_Button]         = ImVec4(0.21f, 0.27f, 0.35f, 1.00f);
-                colors[ImGuiCol_ButtonHovered]  = ImVec4(0.37f, 0.52f, 0.70f, 1.00f);
-                colors[ImGuiCol_ButtonActive]   = ImVec4(0.29f, 0.43f, 0.61f, 1.00f);
-                colors[ImGuiCol_Header]         = ImVec4(0.27f, 0.35f, 0.45f, 0.95f);
-                colors[ImGuiCol_HeaderHovered]  = ImVec4(0.37f, 0.50f, 0.66f, 1.00f);
-                colors[ImGuiCol_HeaderActive]   = ImVec4(0.30f, 0.43f, 0.58f, 1.00f);
-                colors[ImGuiCol_CheckMark]      = ImVec4(0.40f, 0.66f, 0.95f, 1.00f);
-                colors[ImGuiCol_SliderGrab]     = ImVec4(0.40f, 0.66f, 0.95f, 1.00f);
-                colors[ImGuiCol_SliderGrabActive] = ImVec4(0.56f, 0.76f, 1.00f, 1.00f);
-                colors[ImGuiCol_TitleBg]        = ImVec4(0.12f, 0.15f, 0.20f, 1.00f);
-                colors[ImGuiCol_TitleBgActive]  = ImVec4(0.20f, 0.26f, 0.34f, 1.00f);
-
-                style.WindowRounding = 8.0f;
-                style.FrameRounding = 5.0f;
-                style.GrabRounding = 5.0f;
-                style.WindowPadding = ImVec2(12.0f, 12.0f);
-                style.FramePadding = ImVec2(8.0f, 5.0f);
-                style.ItemSpacing = ImVec2(8.0f, 6.0f);
+                SilverEngine::Ui_Context* ui = render_ctx::ui_context();
+                //未初始化或尺寸非正则忽略
+                if (ui == nullptr || !(width > 0.0f) || !(height > 0.0f))
+                        return 0;
+                const SilverEngine::Ui_Handle handle = ui->panel_create(ui->root_get(),
+                        SilverEngine::Ui_Rect{ x, y, width, height }, ui_color_of(fill));
+                if (handle == 0)
+                        return 0;
+                //HUD 面板只做视觉，不参与命中
+                ui->enabled_set(handle, false);
+                //圆角
+                if (radius > 0.0f)
+                        ui->corner_radius_set(handle, radius);
+                //描边
+                if (border > 0.0f && line != nullptr)
+                        ui->border_set(handle, border, ui_color_of(*line));
+                g_hud_nodes.push_back(handle);
+                return handle;
         }
 
-        //每帧 UI 绘制（在渲染层场景 pass 结束后、呈现转换前调用）
-        void on_ui_draw(VkCommandBuffer command_buffer, void* user_data)
+        //追加一个纯色矩形（像素）
+        void hud_rect_add(float x, float y, float width, float height, const Color& color)
         {
-                (void)user_data;
-
-                //ImGui 帧开始：平台后端先更新尺寸与输入，渲染后端再取帧信息
-                ImGui_ImplSDL3_NewFrame();
-                ImGui_ImplVulkan_NewFrame();
-                ImGui::NewFrame();
-
-                //上层界面绘制
-                if (g_ui_draw)
-                        g_ui_draw();
-
-                //提交绘制到渲染层命令缓冲
-                ImGui::Render();
-                ImGui_ImplVulkan_RenderDrawData(ImGui::GetDrawData(), command_buffer);
-        }
-
-        //SDL 事件转发（渲染层每帧事件泵逐个事件调用）
-        void on_event(const SDL_Event* event, void* user_data)
-        {
-                (void)user_data;
-                if (event == nullptr)
+                //完全透明不产生节点
+                if (color.a == 0)
                         return;
-
-                //先交给 ImGui 平台后端（界面输入）
-                ImGui_ImplSDL3_ProcessEvent(event);
-
-                switch (event->type)
-                {
-                case SDL_EVENT_KEY_DOWN:
-                {
-                        //按键按下（忽略自动重复对按下沿的影响）
-                        const int scancode = static_cast<int>(event->key.scancode);
-                        if (scancode >= 0 && scancode < SDL_SCANCODE_COUNT)
-                        {
-                                if (!event->key.repeat)
-                                        g_key_pressed[scancode] = true;
-                                g_key_down[scancode] = true;
-                        }
-                        break;
-                }
-                case SDL_EVENT_KEY_UP:
-                {
-                        //按键抬起
-                        const int scancode = static_cast<int>(event->key.scancode);
-                        if (scancode >= 0 && scancode < SDL_SCANCODE_COUNT)
-                                g_key_down[scancode] = false;
-                        break;
-                }
-                case SDL_EVENT_MOUSE_BUTTON_DOWN:
-                {
-                        //鼠标键按下
-                        const int index = button_index(event->button.button);
-                        g_mouse_pressed[index] = true;
-                        g_mouse_down[index] = true;
-                        break;
-                }
-                case SDL_EVENT_MOUSE_BUTTON_UP:
-                {
-                        //鼠标键抬起
-                        const int index = button_index(event->button.button);
-                        g_mouse_down[index] = false;
-                        break;
-                }
-                case SDL_EVENT_MOUSE_MOTION:
-                {
-                        //鼠标位置
-                        g_mouse_x = event->motion.x;
-                        g_mouse_y = event->motion.y;
-                        break;
-                }
-                default:
-                        break;
-                }
+                hud_panel_add(x, y, width, height, 0.0f, 0.0f, color, nullptr);
         }
 
-        //按目标像素高度选择字体（大字号标题用大字图集，其余用小字图集）
-        ImFont* font_for_pixel_size(float pixel_size)
+        //追加一个文本标签（像素位置；width 为标签矩形宽，height 为可用行高）
+        void hud_label_add(const char* text, float x, float y, float width, float pixel_height,
+                const Color& color, SilverEngine::Ui_Align align)
         {
-                if (pixel_size >= 42.0f && g_font_large != nullptr)
-                        return g_font_large;
-                if (g_font_small != nullptr)
-                        return g_font_small;
-                return ImGui::GetFont();
+                SilverEngine::Ui_Context* ui = render_ctx::ui_context();
+                //未初始化或空文本忽略
+                if (ui == nullptr || text == nullptr || text[0] == '\0')
+                        return;
+                const SilverEngine::Ui_Handle handle = ui->label_create(ui->root_get(),
+                        SilverEngine::Ui_Rect{ x, y, width + 2.0f, pixel_height + 6.0f },
+                        text, ui_color_of(color));
+                if (handle == 0)
+                        return;
+                //控件专用字体、顶端对齐与水平对齐
+                ui->text_font_set(handle, font_pixel_get(pixel_height));
+                ui->text_layout_set(handle, false, 0.0f, SilverEngine::Ui_Align::Start);
+                ui->text_halign_set(handle, align);
+                g_hud_nodes.push_back(handle);
+        }
+
+        //取渲染层帧输入快照（未初始化返回空）
+        const SilverEngine::Input_Frame* input_frame(void)
+        {
+                SilverEngine::Input_Aggregator* aggregator = g_renderer.ui().input_aggregator();
+                //未接入输入时返回空
+                if (aggregator == nullptr)
+                        return nullptr;
+                return &aggregator->frame_get();
+        }
+
+        //鼠标键下标（SDL 按键 1..5 → 快照下标 0..4）
+        int mouse_button_index(uint8_t button)
+        {
+                int index = static_cast<int>(button) - 1;
+                if (index < 0)
+                        index = 0;
+                if (index >= static_cast<int>(SilverEngine::INPUT_MOUSE_BUTTON_COUNT))
+                        index = static_cast<int>(SilverEngine::INPUT_MOUSE_BUTTON_COUNT) - 1;
+                return index;
         }
         void initial_window_size(uint32_t& out_width, uint32_t& out_height)
         {
@@ -336,21 +229,21 @@ namespace
         }
 
         //网格句柄缓存
-        engine::Mesh_Handle g_mesh_cube = 0;
-        engine::Mesh_Handle g_mesh_sphere = 0;
-        engine::Mesh_Handle g_mesh_cylinder = 0;
-        engine::Mesh_Handle g_mesh_cone = 0;
-        engine::Mesh_Handle g_mesh_octahedron = 0;
-        engine::Mesh_Handle g_mesh_disc = 0;
-        engine::Mesh_Handle g_mesh_torus = 0;
-        engine::Mesh_Handle g_mesh_ground = 0;
-        engine::Mesh_Handle g_mesh_blade = 0;
-        engine::Mesh_Handle g_mesh_quad = 0;
+        SilverEngine::Mesh_Handle g_mesh_cube = 0;
+        SilverEngine::Mesh_Handle g_mesh_sphere = 0;
+        SilverEngine::Mesh_Handle g_mesh_cylinder = 0;
+        SilverEngine::Mesh_Handle g_mesh_cone = 0;
+        SilverEngine::Mesh_Handle g_mesh_octahedron = 0;
+        SilverEngine::Mesh_Handle g_mesh_disc = 0;
+        SilverEngine::Mesh_Handle g_mesh_torus = 0;
+        SilverEngine::Mesh_Handle g_mesh_ground = 0;
+        SilverEngine::Mesh_Handle g_mesh_blade = 0;
+        SilverEngine::Mesh_Handle g_mesh_quad = 0;
 
         //按三角形构造单位八面体网格（赤道半径 1，上下尖点 ±1）
-        engine::Mesh_Data build_octahedron(void)
+        SilverEngine::Mesh_Data build_octahedron(void)
         {
-                engine::Mesh_Data data;
+                SilverEngine::Mesh_Data data;
                 //6 个唯一顶点：上下尖点 + 赤道四点
                 data.vertices = {
                         { { 0.0f, 1.0f, 0.0f }, { 0.5f, 0.0f }, { 0.0f, 1.0f, 0.0f } },
@@ -380,9 +273,9 @@ namespace
         }
 
         //单位叶片（底边宽 1、高 1 的三角面，根部在原点，面向 +Z）
-        engine::Mesh_Data build_blade(void)
+        SilverEngine::Mesh_Data build_blade(void)
         {
-                engine::Mesh_Data data;
+                SilverEngine::Mesh_Data data;
                 data.vertices = {
                         { { -0.5f, 0.0f, 0.0f }, { 0.0f, 1.0f }, { 0.0f, 0.0f, 1.0f } },
                         { { 0.5f, 0.0f, 0.0f }, { 1.0f, 1.0f }, { 0.0f, 0.0f, 1.0f } },
@@ -454,7 +347,7 @@ namespace
         };
 
         //材质缓存
-        std::unordered_map<material_key, engine::Material_Handle, material_key_hash> g_materials;
+        std::unordered_map<material_key, SilverEngine::Material_Handle, material_key_hash> g_materials;
 
         //后处理链：渲染目标（2 个）+ 后处理管线句柄
         uint64_t g_render_target_a = 0;
@@ -462,9 +355,9 @@ namespace
         std::vector<uint64_t> g_post_pipelines;
 
         //场景数据静态副本（运行期点光源更新时整包回灌）
-        engine::Camera_Data g_camera{};
-        engine::Light_Data g_light{};
-        engine::Fog_Data g_fog{};
+        SilverEngine::Camera_Data g_camera{};
+        SilverEngine::Light_Data g_light{};
+        SilverEngine::Fog_Data g_fog{};
 }
 
 //============================================================================
@@ -483,7 +376,7 @@ bool render_ctx::init(void)
         initial_window_size(width, height);
 
         //渲染器配置
-        engine::Renderer_Config renderer_config{};
+        SilverEngine::Renderer_Config renderer_config{};
         renderer_config.width = width;
         renderer_config.height = height;
         renderer_config.title = "星屑弹幕";
@@ -499,62 +392,22 @@ bool render_ctx::init(void)
         if (!g_renderer.init(renderer_config))
                 return false;
 
-        //取 UI 通道
-        g_channel = g_renderer.ui().ui_channel();
-        if (g_channel == nullptr || !g_channel->valid())
+        //原生 UI 上下文（渲染器初始化时已建立根节点）
+        SilverEngine::Ui_Context* ui = g_renderer.ui().ui_context();
+        if (ui == nullptr)
         {
                 g_renderer.shutdown();
-                g_channel = nullptr;
-                return false;
-        }
-        const engine::Ui_Channel_Info& channel_info = g_channel->info_get();
-
-        //Dear ImGui 上下文
-        IMGUI_CHECKVERSION();
-        ImGui::CreateContext();
-        ImGuiIO& io = ImGui::GetIO();
-        io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
-        io.IniFilename = nullptr;
-        apply_theme();
-
-        //平台后端绑定渲染层自建的 SDL3 窗口
-        if (!ImGui_ImplSDL3_InitForVulkan(channel_info.window))
-        {
-                ImGui::DestroyContext();
-                g_renderer.shutdown();
-                g_channel = nullptr;
                 return false;
         }
 
-        //Vulkan 后端
-        ImGui_ImplVulkan_InitInfo backend_info{};
-        backend_info.ApiVersion = channel_info.api_version;
-        backend_info.Instance = channel_info.instance;
-        backend_info.PhysicalDevice = channel_info.physical_device;
-        backend_info.Device = channel_info.device;
-        backend_info.QueueFamily = channel_info.graphics_family;
-        backend_info.Queue = channel_info.graphics_queue;
-        backend_info.DescriptorPoolSize = 64;
-        backend_info.MinImageCount = channel_info.min_image_count;
-        backend_info.ImageCount = channel_info.image_count;
-        backend_info.UseDynamicRendering = channel_info.use_dynamic_rendering;
-        backend_info.PipelineInfoMain.PipelineRenderingCreateInfo = channel_info.pipeline_rendering;
-        if (!ImGui_ImplVulkan_Init(&backend_info))
-        {
-                ImGui_ImplSDL3_Shutdown();
-                ImGui::DestroyContext();
-                g_renderer.shutdown();
-                g_channel = nullptr;
-                return false;
-        }
-
-        //加载中文字体（失败时仍可运行）
-        if (!load_chinese_font())
+        //全局字体取基准小字号（控件各自按需覆盖 text_font）
+        const float base_pixel = 16.0f * static_cast<float>(height)
+                / static_cast<float>(setting::design_height);
+        const uint64_t base_font = font_pixel_get(base_pixel);
+        if (base_font != 0)
+                ui->font_set(base_font);
+        else
                 std::printf("[渲染上下文] 警告：未找到中文字体，界面中文可能无法显示。\n");
-
-        //接线：UI 绘制回调与 SDL 事件转发
-        g_channel->draw_callback_set(on_ui_draw, nullptr);
-        g_channel->event_callback_set(on_event, nullptr);
 
         //场景基调：晴朗白天（蓝天空 + 中性阳光 + 冷色天光补光 + 淡蓝薄雾）
         g_camera.position[0] = 0.0f;
@@ -688,7 +541,7 @@ bool render_ctx::init(void)
         //加载每级后处理管线（共用 后处理.vert，Opaque 覆盖全屏）
         auto load_post = [&](const std::string& frag) -> uint64_t {
                 uint64_t h = 0;
-                g_renderer.resource().pipeline_load(h, "后处理.vert.spv", frag, engine::Blend_Mode::Opaque);
+                g_renderer.resource().pipeline_load(h, "后处理.vert.spv", frag, SilverEngine::Blend_Mode::Opaque);
                 return h;
         };
         g_post_pipelines.push_back(load_post("亮度阈值.frag.spv"));
@@ -717,18 +570,14 @@ void render_ctx::shutdown(void)
         if (!g_ready)
                 return;
 
-        //先解接线，再让在途帧收尾，最后销毁 UI 后端与渲染器
-        if (g_channel != nullptr)
-        {
-                g_channel->event_callback_clear();
-                g_channel->draw_callback_clear();
-        }
-        g_ui_draw = nullptr;
-
+        //先等尽在途帧，再销毁渲染器
         g_renderer.frame_wait_idle();
-        ImGui_ImplVulkan_Shutdown();
-        ImGui_ImplSDL3_Shutdown();
-        ImGui::DestroyContext();
+
+        //清空逐帧 HUD 节点记录与字体缓存（节点随渲染器销毁）
+        g_hud_nodes.clear();
+        g_layer_reserve.clear();
+        g_layers_reserved = false;
+        g_font_handles.clear();
 
         g_materials.clear();
         g_mesh_cube = 0;
@@ -752,11 +601,10 @@ void render_ctx::shutdown(void)
         if (g_render_target_b) { g_renderer.resource().render_target_destroy(g_render_target_b); g_render_target_b = 0; }
 
         g_renderer.shutdown();
-        g_channel = nullptr;
         g_ready = false;
 }
 
-engine::Renderer* render_ctx::renderer(void)
+SilverEngine::Renderer* render_ctx::renderer(void)
 {
         //未初始化返回空
         return g_ready ? &g_renderer : nullptr;
@@ -842,11 +690,6 @@ void render_ctx::apply_window(void)
         }
 }
 
-void render_ctx::ui_draw_set(std::function<void()> callback)
-{
-        g_ui_draw = std::move(callback);
-}
-
 void render_ctx::point_light_update(int index, float x, float y, float z)
 {
         //未初始化或索引越界则忽略
@@ -861,56 +704,62 @@ void render_ctx::point_light_update(int index, float x, float y, float z)
 }
 
 //============================================================================
-// 输入
+// 输入（渲染层帧快照）
 //============================================================================
 
 bool render_ctx::key_down(SDL_Scancode scancode)
 {
-        const int index = static_cast<int>(scancode);
-        if (index < 0 || index >= SDL_SCANCODE_COUNT)
+        const SilverEngine::Input_Frame* frame = input_frame();
+        //未接入输入视为未按住
+        if (frame == nullptr)
                 return false;
-        return g_key_down[index];
+        return frame->key_held(static_cast<uint32_t>(scancode));
 }
 
 bool render_ctx::key_pressed(SDL_Scancode scancode)
 {
-        const int index = static_cast<int>(scancode);
-        if (index < 0 || index >= SDL_SCANCODE_COUNT)
+        const SilverEngine::Input_Frame* frame = input_frame();
+        //未接入输入视为无按下沿
+        if (frame == nullptr)
                 return false;
-        return g_key_pressed[index];
+        return frame->key_pressed_check(static_cast<uint32_t>(scancode));
 }
 
 bool render_ctx::mouse_down(uint8_t button)
 {
-        return g_mouse_down[button_index(button)];
+        const SilverEngine::Input_Frame* frame = input_frame();
+        //未接入输入视为未按住
+        if (frame == nullptr)
+                return false;
+        return frame->pointer.button_down[mouse_button_index(button)];
 }
 
 bool render_ctx::mouse_pressed(uint8_t button)
 {
-        return g_mouse_pressed[button_index(button)];
+        const SilverEngine::Input_Frame* frame = input_frame();
+        //未接入输入视为无按下沿
+        if (frame == nullptr)
+                return false;
+        return frame->pointer.button_pressed[mouse_button_index(button)];
 }
 
 float render_ctx::mouse_x(void)
 {
-        return g_mouse_x;
+        const SilverEngine::Input_Frame* frame = input_frame();
+        return frame != nullptr ? frame->pointer.x : 0.0f;
 }
 
 float render_ctx::mouse_y(void)
 {
-        return g_mouse_y;
-}
-
-void render_ctx::input_edges_clear(void)
-{
-        g_key_pressed.fill(false);
-        g_mouse_pressed.fill(false);
+        const SilverEngine::Input_Frame* frame = input_frame();
+        return frame != nullptr ? frame->pointer.y : 0.0f;
 }
 
 //============================================================================
 // 资源缓存
 //============================================================================
 
-engine::Mesh_Handle render_ctx::mesh_cube(void)
+SilverEngine::Mesh_Handle render_ctx::mesh_cube(void)
 {
         //惰性加载
         if (g_mesh_cube == 0 && g_ready)
@@ -918,70 +767,70 @@ engine::Mesh_Handle render_ctx::mesh_cube(void)
         return g_mesh_cube;
 }
 
-engine::Mesh_Handle render_ctx::mesh_sphere(void)
+SilverEngine::Mesh_Handle render_ctx::mesh_sphere(void)
 {
         if (g_mesh_sphere == 0 && g_ready)
                 g_renderer.resource().mesh_sphere_load(g_mesh_sphere, 1.0f, 24, 16);
         return g_mesh_sphere;
 }
 
-engine::Mesh_Handle render_ctx::mesh_cylinder(void)
+SilverEngine::Mesh_Handle render_ctx::mesh_cylinder(void)
 {
         if (g_mesh_cylinder == 0 && g_ready)
                 g_renderer.resource().mesh_cylinder_load(g_mesh_cylinder, 1.0f, 1.0f, 20);
         return g_mesh_cylinder;
 }
 
-engine::Mesh_Handle render_ctx::mesh_cone(void)
+SilverEngine::Mesh_Handle render_ctx::mesh_cone(void)
 {
         if (g_mesh_cone == 0 && g_ready)
                 g_renderer.resource().mesh_cone_load(g_mesh_cone, 1.0f, 1.0f, 20);
         return g_mesh_cone;
 }
 
-engine::Mesh_Handle render_ctx::mesh_octahedron(void)
+SilverEngine::Mesh_Handle render_ctx::mesh_octahedron(void)
 {
         if (g_mesh_octahedron == 0 && g_ready)
                 g_renderer.resource().mesh_load(g_mesh_octahedron, build_octahedron());
         return g_mesh_octahedron;
 }
 
-engine::Mesh_Handle render_ctx::mesh_disc(void)
+SilverEngine::Mesh_Handle render_ctx::mesh_disc(void)
 {
         if (g_mesh_disc == 0 && g_ready)
                 g_renderer.resource().mesh_disc_load(g_mesh_disc, 1.0f, 32);
         return g_mesh_disc;
 }
 
-engine::Mesh_Handle render_ctx::mesh_torus(void)
+SilverEngine::Mesh_Handle render_ctx::mesh_torus(void)
 {
         if (g_mesh_torus == 0 && g_ready)
                 g_renderer.resource().mesh_torus_load(g_mesh_torus, 1.0f, 0.08f, 32, 8);
         return g_mesh_torus;
 }
 
-engine::Mesh_Handle render_ctx::mesh_ground(void)
+SilverEngine::Mesh_Handle render_ctx::mesh_ground(void)
 {
         if (g_mesh_ground == 0 && g_ready)
                 g_renderer.resource().mesh_ground_grid_load(g_mesh_ground, 1.0f, 1.0f, 8, 8);
         return g_mesh_ground;
 }
 
-engine::Mesh_Handle render_ctx::mesh_blade(void)
+SilverEngine::Mesh_Handle render_ctx::mesh_blade(void)
 {
         if (g_mesh_blade == 0 && g_ready)
                 g_renderer.resource().mesh_load(g_mesh_blade, build_blade());
         return g_mesh_blade;
 }
 
-engine::Mesh_Handle render_ctx::mesh_quad(void)
+SilverEngine::Mesh_Handle render_ctx::mesh_quad(void)
 {
         if (g_mesh_quad == 0 && g_ready)
                 g_renderer.resource().mesh_plane_load(g_mesh_quad, 1.0f, 1.0f);
         return g_mesh_quad;
 }
 
-engine::Material_Handle render_ctx::material_get(const Color& color, bool additive,
+SilverEngine::Material_Handle render_ctx::material_get(const Color& color, bool additive,
         bool depth_write, float emissive, bool double_sided,
         bool toon_override, float toon_steps, float toon_rim, float toon_specular,
         const float toon_shadow_tint[3])
@@ -1054,9 +903,9 @@ engine::Material_Handle render_ctx::material_get(const Color& color, bool additi
         float rgba[4];
         color_to_rgba(adjusted, rgba);
 
-        engine::Material_Data data{};
-        data.blend = additive ? engine::Blend_Mode::Additive
-                : (adjusted.a < 255 ? engine::Blend_Mode::Alpha : engine::Blend_Mode::Opaque);
+        SilverEngine::Material_Data data{};
+        data.blend = additive ? SilverEngine::Blend_Mode::Additive
+                : (adjusted.a < 255 ? SilverEngine::Blend_Mode::Alpha : SilverEngine::Blend_Mode::Opaque);
         data.tint_override = true;
         if (additive)
         {
@@ -1089,7 +938,7 @@ engine::Material_Handle render_ctx::material_get(const Color& color, bool additi
         data.toon_shadow_tint[1] = tint_g;
         data.toon_shadow_tint[2] = tint_b;
 
-        engine::Material_Handle handle = 0;
+        SilverEngine::Material_Handle handle = 0;
         if (!g_renderer.resource().material_load(handle, data))
                 return 0;
 
@@ -1097,7 +946,7 @@ engine::Material_Handle render_ctx::material_get(const Color& color, bool additi
         return handle;
 }
 
-void render_ctx::draw(engine::Mesh_Handle mesh, engine::Material_Handle material, const float* transform)
+void render_ctx::draw(SilverEngine::Mesh_Handle mesh, SilverEngine::Material_Handle material, const float* transform)
 {
         //未初始化或句柄无效则忽略
         if (!g_ready || mesh == 0)
@@ -1106,7 +955,7 @@ void render_ctx::draw(engine::Mesh_Handle mesh, engine::Material_Handle material
         g_renderer.resource().mesh_draw(mesh, transform);
 }
 
-void render_ctx::draw_instanced(engine::Mesh_Handle mesh, engine::Material_Handle material,
+void render_ctx::draw_instanced(SilverEngine::Mesh_Handle mesh, SilverEngine::Material_Handle material,
         const float* transforms, uint32_t count)
 {
         //未初始化或句柄无效或数量为零则忽略
@@ -1190,26 +1039,85 @@ float render_ctx::frame_ms(void)
 }
 
 //============================================================================
-// 界面绘制辅助
+// 原生界面
 //============================================================================
 
-ImDrawList* render_ctx::ui_draw_list(void)
+SilverEngine::Ui_Context* render_ctx::ui_context(void)
 {
-        return ImGui::GetBackgroundDrawList();
+        //未初始化返回空
+        return g_ready ? g_renderer.ui().ui_context() : nullptr;
 }
 
-float render_ctx::ui_text_width(const char* text, float design_size)
+float render_ctx::ui_pixels(float design)
 {
-        //空文本宽度为零
-        if (text == nullptr || text[0] == '\0')
-                return 0.0f;
-
-        const float scale_factor = scale();
-        ImFont* font = font_for_pixel_size(design_size * scale_factor);
-        const ImVec2 size = font->CalcTextSizeA(design_size * scale_factor,
-                std::numeric_limits<float>::max(), 0.0f, text);
-        return size.x / scale_factor;
+        return design * scale();
 }
+
+uint64_t render_ctx::ui_font_pixel(float pixel_height)
+{
+        //未初始化不加载字体
+        return g_ready ? font_pixel_get(pixel_height) : 0;
+}
+
+bool render_ctx::ui_layers_begin(void)
+{
+        //仅首次调用需要预留
+        if (g_layers_reserved)
+                return false;
+        SilverEngine::Ui_Context* ui = ui_context();
+        //未初始化则无法预留
+        if (ui == nullptr)
+                return false;
+
+        //预留低位槽：先占住，等常驻交互层建好后再释放
+        g_layer_reserve.clear();
+        g_layer_reserve.reserve(hud_layer_capacity);
+        for (std::size_t index = 0; index < hud_layer_capacity; ++index)
+        {
+                const SilverEngine::Ui_Handle handle = ui->panel_create(ui->root_get(),
+                        SilverEngine::Ui_Rect{ 0.0f, 0.0f, 0.0f, 0.0f },
+                        SilverEngine::Ui_Color{ 0.0f, 0.0f, 0.0f, 0.0f });
+                //创建失败即停止预留
+                if (handle == 0)
+                        break;
+                g_layer_reserve.push_back(handle);
+        }
+        g_layers_reserved = true;
+        return true;
+}
+
+void render_ctx::ui_layers_end(void)
+{
+        SilverEngine::Ui_Context* ui = ui_context();
+        //上下文缺失时只清记录
+        if (ui == nullptr)
+        {
+                g_layer_reserve.clear();
+                return;
+        }
+        for (const SilverEngine::Ui_Handle handle : g_layer_reserve)
+                ui->destroy(handle);
+        g_layer_reserve.clear();
+}
+
+void render_ctx::ui_frame_begin(void)
+{
+        SilverEngine::Ui_Context* ui = ui_context();
+        //上下文缺失时只清记录
+        if (ui == nullptr)
+        {
+                g_hud_nodes.clear();
+                return;
+        }
+        //销毁上一帧创建的 HUD 节点（槽位由后续创建复用）
+        for (const SilverEngine::Ui_Handle handle : g_hud_nodes)
+                ui->destroy(handle);
+        g_hud_nodes.clear();
+}
+
+//============================================================================
+// 界面绘制辅助
+//============================================================================
 
 void render_ctx::ui_text(const char* text, float design_x, float design_y, float design_size,
         const Color& color, int align)
@@ -1217,85 +1125,154 @@ void render_ctx::ui_text(const char* text, float design_x, float design_y, float
         //空文本不绘制
         if (text == nullptr || text[0] == '\0')
                 return;
-
         const float scale_factor = scale();
-        //对齐偏移（以设计单位计算）
-        float offset = 0.0f;
+        //缩放非法不绘制
+        if (!(scale_factor > 0.0f))
+                return;
+
+        const float screen_w = static_cast<float>(width());
+        const float pixel_height = design_size * scale_factor;
+        const float pixel_y = design_y * scale_factor;
+
+        /*
+        以"足够宽的标签 + 水平对齐"实现三种落笔方式：
+        文本宽度由渲染层在绘制时按已烘焙字形度量，故本模块不做像素测量。
+        */
+        float pixel_x = design_x * scale_factor;
+        float label_width = 0.0f;
+        SilverEngine::Ui_Align halign = SilverEngine::Ui_Align::Start;
         if (align == 1)
-                offset = -ui_text_width(text, design_size) * 0.5f;
+        {
+                pixel_x = design_x * scale_factor - screen_w * 0.5f;
+                label_width = screen_w;
+                halign = SilverEngine::Ui_Align::Center;
+        }
         else if (align == 2)
-                offset = -ui_text_width(text, design_size);
+        {
+                pixel_x = design_x * scale_factor - screen_w;
+                label_width = screen_w;
+                halign = SilverEngine::Ui_Align::End;
+        }
+        else
+        {
+                label_width = screen_w - pixel_x > 1.0f ? screen_w - pixel_x : 1.0f;
+        }
 
-        //设计单位 → 像素
-        const ImVec2 position{ (design_x + offset) * scale_factor, design_y * scale_factor };
-        const ImU32 packed = IM_COL32(color.r, color.g, color.b, color.a);
-
-        ImFont* font = font_for_pixel_size(design_size * scale_factor);
-        ImGui::GetBackgroundDrawList()->AddText(font, design_size * scale_factor,
-                position, packed, text);
+        hud_label_add(text, pixel_x, pixel_y, label_width, pixel_height, color, halign);
 }
 
 void render_ctx::ui_rect(float x, float y, float width, float height, const Color& color)
 {
         const float scale_factor = scale();
-        const ImVec2 minimum{ x * scale_factor, y * scale_factor };
-        const ImVec2 maximum{ (x + width) * scale_factor, (y + height) * scale_factor };
-        ImGui::GetBackgroundDrawList()->AddRectFilled(minimum, maximum,
-                IM_COL32(color.r, color.g, color.b, color.a));
+        //缩放非法不绘制
+        if (!(scale_factor > 0.0f))
+                return;
+        hud_rect_add(x * scale_factor, y * scale_factor, width * scale_factor,
+                height * scale_factor, color);
 }
 
 void render_ctx::ui_rect_round(float x, float y, float width, float height, float rounding,
         const Color& color)
 {
         const float scale_factor = scale();
-        const ImVec2 minimum{ x * scale_factor, y * scale_factor };
-        const ImVec2 maximum{ (x + width) * scale_factor, (y + height) * scale_factor };
-        ImGui::GetBackgroundDrawList()->AddRectFilled(minimum, maximum,
-                IM_COL32(color.r, color.g, color.b, color.a), rounding * scale_factor);
+        //缩放非法不绘制
+        if (!(scale_factor > 0.0f) || color.a == 0)
+                return;
+        hud_panel_add(x * scale_factor, y * scale_factor, width * scale_factor,
+                height * scale_factor, rounding * scale_factor, 0.0f, color, nullptr);
+}
+
+void render_ctx::ui_rect_line(float x, float y, float width, float height, float thickness,
+        const Color& color)
+{
+        const float scale_factor = scale();
+        //缩放或描边非法不绘制
+        if (!(scale_factor > 0.0f) || !(thickness > 0.0f) || color.a == 0)
+                return;
+        const Color clear{ 0, 0, 0, 0 };
+        hud_panel_add(x * scale_factor, y * scale_factor, width * scale_factor,
+                height * scale_factor, 0.0f, thickness * scale_factor, clear, &color);
 }
 
 void render_ctx::ui_rect_round_line(float x, float y, float width, float height, float rounding,
         float thickness, const Color& color)
 {
         const float scale_factor = scale();
-        const ImVec2 minimum{ x * scale_factor, y * scale_factor };
-        const ImVec2 maximum{ (x + width) * scale_factor, (y + height) * scale_factor };
-        ImGui::GetBackgroundDrawList()->AddRect(minimum, maximum,
-                IM_COL32(color.r, color.g, color.b, color.a), rounding * scale_factor, 0,
-                thickness * scale_factor);
+        //缩放或描边非法不绘制
+        if (!(scale_factor > 0.0f) || !(thickness > 0.0f) || color.a == 0)
+                return;
+        const Color clear{ 0, 0, 0, 0 };
+        hud_panel_add(x * scale_factor, y * scale_factor, width * scale_factor,
+                height * scale_factor, rounding * scale_factor, thickness * scale_factor,
+                clear, &color);
 }
 
 void render_ctx::ui_circle(float center_x, float center_y, float radius, const Color& color)
 {
         const float scale_factor = scale();
-        const ImVec2 center{ center_x * scale_factor, center_y * scale_factor };
-        ImGui::GetBackgroundDrawList()->AddCircleFilled(center, radius * scale_factor,
-                IM_COL32(color.r, color.g, color.b, color.a), 16);
+        //缩放或半径非法不绘制
+        if (!(scale_factor > 0.0f) || !(radius > 0.0f) || color.a == 0)
+                return;
+        const float pixel_radius = radius * scale_factor;
+        //正方形 + 圆角半径等于半边长即近似实心圆
+        hud_panel_add(center_x * scale_factor - pixel_radius,
+                center_y * scale_factor - pixel_radius,
+                pixel_radius * 2.0f, pixel_radius * 2.0f, pixel_radius, 0.0f, color, nullptr);
+}
+
+//颜色按比例插值（含 A 通道）
+static Color color_lerp(const Color& left, const Color& right, float t)
+{
+        //比例超界钳制
+        if (t < 0.0f)
+                t = 0.0f;
+        if (t > 1.0f)
+                t = 1.0f;
+        auto mix = [t](unsigned char a, unsigned char b) -> unsigned char
+        {
+                return static_cast<unsigned char>(static_cast<float>(a)
+                        + (static_cast<float>(b) - static_cast<float>(a)) * t);
+        };
+        return Color{ mix(left.r, right.r), mix(left.g, right.g), mix(left.b, right.b),
+                mix(left.a, right.a) };
 }
 
 void render_ctx::ui_rect_gradient_h(float x, float y, float width, float height,
         const Color& left, const Color& right)
 {
         const float scale_factor = scale();
-        const ImVec2 minimum{ x * scale_factor, y * scale_factor };
-        const ImVec2 maximum{ (x + width) * scale_factor, (y + height) * scale_factor };
-        ImGui::GetBackgroundDrawList()->AddRectFilledMultiColor(minimum, maximum,
-                IM_COL32(left.r, left.g, left.b, left.a),
-                IM_COL32(right.r, right.g, right.b, right.a),
-                IM_COL32(right.r, right.g, right.b, right.a),
-                IM_COL32(left.r, left.g, left.b, left.a));
+        //缩放或尺寸非法不绘制
+        if (!(scale_factor > 0.0f) || !(width > 0.0f) || !(height > 0.0f))
+                return;
+        //等宽条带近似水平渐变
+        constexpr int band_count = 12;
+        const float band_width = width / static_cast<float>(band_count);
+        for (int index = 0; index < band_count; ++index)
+        {
+                const float t = (static_cast<float>(index) + 0.5f) / static_cast<float>(band_count);
+                hud_rect_add((x + band_width * static_cast<float>(index)) * scale_factor,
+                        y * scale_factor, band_width * scale_factor, height * scale_factor,
+                        color_lerp(left, right, t));
+        }
 }
 
 void render_ctx::ui_rect_gradient_v(float x, float y, float width, float height,
         const Color& top, const Color& bottom)
 {
         const float scale_factor = scale();
-        const ImVec2 minimum{ x * scale_factor, y * scale_factor };
-        const ImVec2 maximum{ (x + width) * scale_factor, (y + height) * scale_factor };
-        ImGui::GetBackgroundDrawList()->AddRectFilledMultiColor(minimum, maximum,
-                IM_COL32(top.r, top.g, top.b, top.a),
-                IM_COL32(top.r, top.g, top.b, top.a),
-                IM_COL32(bottom.r, bottom.g, bottom.b, bottom.a),
-                IM_COL32(bottom.r, bottom.g, bottom.b, bottom.a));
+        //缩放或尺寸非法不绘制
+        if (!(scale_factor > 0.0f) || !(width > 0.0f) || !(height > 0.0f))
+                return;
+        //等高条带近似垂直渐变
+        constexpr int band_count = 12;
+        const float band_height = height / static_cast<float>(band_count);
+        for (int index = 0; index < band_count; ++index)
+        {
+                const float t = (static_cast<float>(index) + 0.5f) / static_cast<float>(band_count);
+                hud_rect_add(x * scale_factor,
+                        (y + band_height * static_cast<float>(index)) * scale_factor,
+                        width * scale_factor, band_height * scale_factor,
+                        color_lerp(top, bottom, t));
+        }
 }
 

@@ -41,7 +41,7 @@ namespace Stardust_Barrage
         {
         public:
                 //接入事件总线（订阅命中 / 击杀 / 受击 / 出膛四类事件）
-                explicit Effects(engine::Event_Broker& broker);
+                explicit Effects(SilverEngine::Event_Broker& broker);
 
                 //禁止拷贝（含不可拷贝的事件节点）
                 Effects(const Effects&) = delete;
@@ -71,7 +71,7 @@ namespace Stardust_Barrage
 
         private:
                 //事件处理
-                void on_event(shared_ptr<engine::Event> evt);
+                void on_event(shared_ptr<SilverEngine::Event> evt);
 
                 //生成一簇粒子
                 void burst(const vec2& pos, int count, Color color, float speed_min,
@@ -206,7 +206,7 @@ namespace Stardust_Barrage
                 float level_flash_time = 0.0f;
 
                 //随机数生成器（粒子散射与星空布点）
-                engine::Random_Generator<int64_t> rng;
+                SilverEngine::Random_Generator<int64_t> rng;
 
                 //事件节点（必须最后声明：其构造会捕获 this 并注册回调）
                 Event_Node node;

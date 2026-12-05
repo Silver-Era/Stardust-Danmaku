@@ -58,12 +58,12 @@ namespace Stardust_Barrage::config
                 //配置接收节点：中转站内保存着它的回调，故须存活到程序结束
                 unique_ptr<Event_Node> node_holder;
                 //引擎配置加载器：中转站内保存着指向其终端的回调，故同样须存活到程序结束
-                unique_ptr<engine::Config_Loader> loader_holder;
+                unique_ptr<SilverEngine::Config_Loader> loader_holder;
 
                 //配置文件的绝对路径
                 std::filesystem::path settings_path(void)
                 {
-                        return engine::detail::absolute_path_get(string(settings_relative));
+                        return SilverEngine::detail::absolute_path_get(string(settings_relative));
                 }
 
                 //路径转可读字符串（经 u8string 中转，避免中文路径按本地编码输出成乱码）
@@ -231,7 +231,7 @@ namespace Stardust_Barrage::config
                 }
 
                 //接收回调：只接受定向投递给本模块的 Config/Load 事件
-                void on_config_event(shared_ptr<engine::Event> evt)
+                void on_config_event(shared_ptr<SilverEngine::Event> evt)
                 {
                         if (evt == nullptr || !evt->config.is_object())
                                 return;
@@ -283,44 +283,44 @@ namespace Stardust_Barrage::config
         }
 
         //装载设置：先走引擎 Config_Loader，未送达则回退直接读取文件
-        bool load(engine::Event_Broker& broker)
+        bool load(SilverEngine::Event_Broker& broker)
         {
                 received = false;
 
                 //<1>本模块先在册：使引擎事件成为定向投递，直送 on_config_event，
                 //并使引擎的"接收者存在性检查"能查到本模块
                 node_holder = make_unique<Event_Node>(broker, settings_module,
-                        vector<engine::Event>{
-                                engine::Event("", "", event_category_config, event_tag_load) },
-                        function<void(shared_ptr<engine::Event>)>(
-                                [](shared_ptr<engine::Event> evt) { on_config_event(evt); }));
+                        vector<SilverEngine::Event>{
+                                SilverEngine::Event("", "", event_category_config, event_tag_load) },
+                        function<void(shared_ptr<SilverEngine::Event>)>(
+                                [](shared_ptr<SilverEngine::Event> evt) { on_config_event(evt); }));
 
                 //<2>引擎配置加载器（长期持有，见文件头说明）
-                loader_holder = make_unique<engine::Config_Loader>();
+                loader_holder = make_unique<SilverEngine::Config_Loader>();
 
                 //<3>把加载器的终端接口接到本作中转站
                 //接入动作：Event_Terminal::attach 的真正落点
-                loader_holder->event_terminal->bind(engine::Port_ID::Broker_Attacher,
+                loader_holder->event_terminal->bind(SilverEngine::Port_ID::Broker_Attacher,
                         function<void(const string&, const uint64_t&,
-                                function<void(shared_ptr<engine::Event>)>)>(
+                                function<void(shared_ptr<SilverEngine::Event>)>)>(
                                 [&broker](const string& name, const uint64_t& key,
-                                        function<void(shared_ptr<engine::Event>)> entry)
+                                        function<void(shared_ptr<SilverEngine::Event>)> entry)
                                 {
                                         broker.attach(name, key, entry);
                                 }));
 
                 //发送通道（单事件）
-                loader_holder->event_terminal->bind(engine::Port_ID::Evt_Sender,
-                        function<void(shared_ptr<engine::Event>)>(
-                                [&broker](shared_ptr<engine::Event> evt)
+                loader_holder->event_terminal->bind(SilverEngine::Port_ID::Evt_Sender,
+                        function<void(shared_ptr<SilverEngine::Event>)>(
+                                [&broker](shared_ptr<SilverEngine::Event> evt)
                                 {
                                         broker.receive(evt);
                                 }));
 
                 //发送通道（多事件）：引擎投递配置走的就是这一条
-                loader_holder->event_terminal->bind(engine::Port_ID::Evts_Sender,
-                        function<void(vector<shared_ptr<engine::Event>>)>(
-                                [&broker](vector<shared_ptr<engine::Event>> events)
+                loader_holder->event_terminal->bind(SilverEngine::Port_ID::Evts_Sender,
+                        function<void(vector<shared_ptr<SilverEngine::Event>>)>(
+                                [&broker](vector<shared_ptr<SilverEngine::Event>> events)
                                 {
                                         broker.receive(events);
                                 }));
@@ -329,7 +329,7 @@ namespace Stardust_Barrage::config
                 loader_holder->attach();
 
                 //<5>投递可信根：登记 assets/config 下的索引目录与配置目录
-                shared_ptr<engine::Event> root = node_holder->build_event(event_category_believed_root, event_tag_load);
+                shared_ptr<SilverEngine::Event> root = node_holder->build_event(event_category_believed_root, event_tag_load);
                 if (root != nullptr)
                 {
                         root->config[event_field_route] = string(settings_route_dir);

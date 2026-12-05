@@ -41,7 +41,7 @@ namespace
         //布局尺寸是否合法
         //启动 / 全屏切换瞬间可能出现零尺寸帧：此时 view::scale() 为 0，
         //layout_width() 等产出 inf / NaN，若照常落笔会把非法坐标灌入
-        //ImGui 绘制列表（访问违例 / 设备丢失，无日志崩溃），故整帧跳过
+        //UI 节点矩形（访问违例 / 设备丢失，无日志崩溃），故整帧跳过
         bool layout_valid(float width, float height)
         {
                 return std::isfinite(width) && std::isfinite(height)

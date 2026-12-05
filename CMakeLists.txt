@@ -11,10 +11,9 @@
 #       - include/：三层对外头快照合并（与静态库同版次）
 #       - third_party/：Json / glfw / bullet3 / Sol2 / Lua / SDL3 / VMA / Vulkan 头与导入库
 #       - shaders/：渲染层 SPIR-V（随可执行文件同目录部署）
-#   <2>Dear_ImGui：ImGui 核心 + SDL3 / Vulkan 后端（与依赖库 Test 层同一份副本）
 #
 # 说明：
-#   - raylib / raygui 已整体移除，呈现层改走 EngineRenderer + Dear ImGui
+#   - 界面层统一走引擎原生 UI（不再引入 Dear ImGui）
 #   - 静态库为 Release（/MD）产物，故本作统一取 MultiThreadedDLL
 # =============================================================================
 
@@ -41,16 +40,12 @@ endif()
 # -----------------------------------------------------------------------------
 
 set(SILVER_ERA_ROOT "${CMAKE_SOURCE_DIR}/external/silver_era")
-set(IMGUI_ROOT "${CMAKE_SOURCE_DIR}/external/Dear_ImGui")
 
 if(NOT EXISTS "${SILVER_ERA_ROOT}/lib/EngineRenderer.lib")
         message(FATAL_ERROR "未找到依赖库渲染核心：${SILVER_ERA_ROOT}/lib/EngineRenderer.lib")
 endif()
 if(NOT EXISTS "${SILVER_ERA_ROOT}/include/Engine/EngineRenderer/src/render/Renderer/渲染器.h")
         message(FATAL_ERROR "未找到依赖库头快照：${SILVER_ERA_ROOT}/include")
-endif()
-if(NOT EXISTS "${IMGUI_ROOT}/imgui/imgui.cpp")
-        message(FATAL_ERROR "未找到 Dear ImGui：${IMGUI_ROOT}")
 endif()
 
 # -----------------------------------------------------------------------------
@@ -94,28 +89,7 @@ set(SILVER_ERA_SYS_LIBS
 )
 
 # -----------------------------------------------------------------------------
-# 四、Dear ImGui（核心 + SDL3 / Vulkan 后端；静态库）
-# -----------------------------------------------------------------------------
-
-add_library(StardustImGui STATIC
-        "${IMGUI_ROOT}/imgui/imgui.cpp"
-        "${IMGUI_ROOT}/imgui/imgui_draw.cpp"
-        "${IMGUI_ROOT}/imgui/imgui_tables.cpp"
-        "${IMGUI_ROOT}/imgui/imgui_widgets.cpp"
-        "${IMGUI_ROOT}/backends/imgui_impl_sdl3.cpp"
-        "${IMGUI_ROOT}/backends/imgui_impl_vulkan.cpp"
-)
-target_include_directories(StardustImGui PUBLIC
-        "${IMGUI_ROOT}/imgui"
-        "${IMGUI_ROOT}/backends"
-        ${SILVER_ERA_INC}
-)
-target_compile_definitions(StardustImGui PUBLIC GLFW_STATIC)
-target_compile_options(StardustImGui PRIVATE /utf-8)
-target_link_libraries(StardustImGui PUBLIC EngineRenderer ${SILVER_ERA_THIRD_LIBS} ${SILVER_ERA_SYS_LIBS})
-
-# -----------------------------------------------------------------------------
-# 五、本作源码（按架构分层逐层列明）
+# 四、本作源码（按架构分层逐层列明）
 # -----------------------------------------------------------------------------
 
 set(SRC_FOUNDATION
@@ -182,8 +156,6 @@ target_include_directories(stardust_barrage PRIVATE
         source/presentation
         source/app
         ${SILVER_ERA_INC}
-        "${IMGUI_ROOT}/imgui"
-        "${IMGUI_ROOT}/backends"
 )
 
 # /utf-8：源码与执行字符集统一 UTF-8（本作文件名、标识符、文案均含中文）
@@ -191,7 +163,6 @@ target_compile_options(stardust_barrage PRIVATE /utf-8 /MP /EHsc)
 target_compile_definitions(stardust_barrage PRIVATE _CRT_SECURE_NO_WARNINGS GLFW_STATIC)
 
 target_link_libraries(stardust_barrage PRIVATE
-        StardustImGui
         EngineSystem
         EngineFoundation
         EngineRenderer

@@ -34,8 +34,8 @@ namespace
 }
 
 //接入事件总线
-Progression_System::Progression_System(engine::Event_Broker& broker)
-        : node(broker, "Progression_System", vector<engine::Event>{}, nullptr)
+Progression_System::Progression_System(SilverEngine::Event_Broker& broker)
+        : node(broker, "Progression_System", vector<SilverEngine::Event>{}, nullptr)
 {
         //只发布事件，不订阅任何事件
 }
@@ -339,7 +339,7 @@ int Progression_System::pool_size(void)
 //发布升级事件
 void Progression_System::publish_level_up(int level, int level_up_total)
 {
-        shared_ptr<engine::Event> evt = node.build_event(event_category_progression,
+        shared_ptr<SilverEngine::Event> evt = node.build_event(event_category_progression,
                 event_tag_level_up);
 
         //引擎 build 内部 new(nothrow)，分配失败返回空指针，必须判空
@@ -355,7 +355,7 @@ void Progression_System::publish_level_up(int level, int level_up_total)
 //发布拾取事件
 void Progression_System::publish_pickup(int gain, int total, const vec2& pos)
 {
-        shared_ptr<engine::Event> evt = node.build_event(event_category_progression,
+        shared_ptr<SilverEngine::Event> evt = node.build_event(event_category_progression,
                 event_tag_pickup);
         if (evt == nullptr)
                 return;

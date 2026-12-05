@@ -5,11 +5,11 @@
 /*
 网格数据类型与 OBJ 解析器（原渲染层 Mesh/Asset 类型，2026-11-04 整体下移本层）
 本头同时承担两件事：
-  1) 提供引擎唯一的 `engine::Mesh_Data`（顶点 / 索引 / 分段），消除渲染层与本层此前「同名不同定义」的 ODR 隐患；
+  1) 提供引擎唯一的 `SilverEngine::Mesh_Data`（顶点 / 索引 / 分段），消除渲染层与本层此前「同名不同定义」的 ODR 隐患；
   2) 提供与渲染层此前等价的 OBJ 解析能力（v / vt / vn / f / usemtl，负索引、扇形三角化、缺法线自动补齐）。
 本头 Vulkan-free：渲染层用 `Mesh_Data` 建 GPU 资源，碰撞 / 场景模块可直接用它做几何查询。
 */
-namespace engine
+namespace SilverEngine
 {
     /*
     顶点（位置 vec3 + 纹理坐标 vec2 + 法线 vec3；步长 32 字节，与渲染层着色器顶点输入一致）
@@ -24,6 +24,38 @@ namespace engine
         //法线（三维；零向量 = 未提供）
         float normal[3] = { 0.0f, 0.0f, 0.0f };
     };
+
+    /*
+    蒙皮顶点（方向十 · 渲染动画系统；与 Vertex 并存的第二套顶点）
+    position / uv / normal 与 Vertex 完全一致，尾部追加关节索引与权重；步长 48 字节。
+    joint：四个关节下标（u16，指向骨架资产）；weight：四个归一化权重（u16，65535 = 1.0）。
+    默认权重全绑 joint0，配合单位调色板时与静态顶点等价；不启用蒙皮时仍走旧 Vertex 布局。
+    */
+    struct Skinned_Vertex
+    {
+        //位置（三维）
+        float position[3];
+        //纹理坐标（二维）
+        float uv[2];
+        //法线（三维；零向量 = 未提供）
+        float normal[3] = { 0.0f, 0.0f, 0.0f };
+        //关节下标（四个）
+        uint16_t joint[4] = { 0, 0, 0, 0 };
+        //关节权重（四个，归一化前；65535 = 1.0）
+        uint16_t weight[4] = { 65535, 0, 0, 0 };
+    };
+
+    //蒙皮网格数据（方向十；与 Mesh_Data 同构，仅顶点类型不同）
+    struct Skinned_Mesh_Data
+    {
+        //蒙皮顶点集合
+        std::vector<Skinned_Vertex> vertices;
+        //索引集合
+        std::vector<uint32_t> indices;
+    };
+
+    //步长契约（蒙皮管线顶点布局按 48 字节登记）
+    static_assert(sizeof(Skinned_Vertex) == 48, "Skinned_Vertex 步长须为 48 字节");
 
     /*
     网格分段（物体多材质的子网格级描述）

@@ -93,8 +93,8 @@ namespace
 }
 
 //接入事件总线
-Combat_System::Combat_System(engine::Event_Broker& broker)
-        : node(broker, "Combat_System", vector<engine::Event>{}, nullptr)
+Combat_System::Combat_System(SilverEngine::Event_Broker& broker)
+        : node(broker, "Combat_System", vector<SilverEngine::Event>{}, nullptr)
 {
         //纯发送方：不订阅任何事件，仅使用发送通道
 }
@@ -133,14 +133,14 @@ void Combat_System::bullet_to_enemy(World& world, Entity_Store& store)
 
                 //广相：查询弹丸周围区块，搜索半径取"弹丸半径 + 最大敌人半径"
                 //（首领半径大于精英，须取两者最大值，否则首领边缘命中会被漏检）
-                vector<engine::Tree_Chunk_Data<chunk_entities>> chunks;
+                vector<SilverEngine::Tree_Chunk_Data<chunk_entities>> chunks;
                 world.query_range(shot.pos,
                         shot.radius + std::max(setting::elite_radius, setting::boss_radius), chunks);
 
                 //本发是否已在本次结算中被消耗（非穿透命中即消耗）
                 bool consumed = false;
 
-                for (const engine::Tree_Chunk_Data<chunk_entities>& chunk : chunks)
+                for (const SilverEngine::Tree_Chunk_Data<chunk_entities>& chunk : chunks)
                 {
                         if (consumed)
                                 break;
@@ -314,7 +314,7 @@ void Combat_System::harm_to_player(Entity_Store& store)
 void Combat_System::publish_hit(uint64_t target, enemy_kind kind, int damage, const vec2& pos,
         const vec2& dir, bool crit)
 {
-        shared_ptr<engine::Event> evt = node.build_event(event_category_combat, event_tag_hit);
+        shared_ptr<SilverEngine::Event> evt = node.build_event(event_category_combat, event_tag_hit);
 
         //引擎 build 内部 new(nothrow)，分配失败返回空指针，必须判空
         if (evt == nullptr)
@@ -335,7 +335,7 @@ void Combat_System::publish_hit(uint64_t target, enemy_kind kind, int damage, co
 //发布击杀事件
 void Combat_System::publish_death(uint64_t target, enemy_kind kind, int score, const vec2& pos)
 {
-        shared_ptr<engine::Event> evt = node.build_event(event_category_combat, event_tag_death);
+        shared_ptr<SilverEngine::Event> evt = node.build_event(event_category_combat, event_tag_death);
         if (evt == nullptr)
                 return;
 
@@ -387,7 +387,7 @@ void Combat_System::spawn_drops(Entity_Store& store, enemy_kind kind, const vec2
 //发布玩家受击事件
 void Combat_System::publish_hurt(int hp, int max_hp)
 {
-        shared_ptr<engine::Event> evt = node.build_event(event_category_combat, event_tag_hurt);
+        shared_ptr<SilverEngine::Event> evt = node.build_event(event_category_combat, event_tag_hurt);
         if (evt == nullptr)
                 return;
 

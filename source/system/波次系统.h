@@ -27,7 +27,7 @@ namespace Stardust_Barrage
         {
         public:
                 //接入事件总线（仅需发送通道与密钥）
-                explicit Wave_System(engine::Event_Broker& broker);
+                explicit Wave_System(SilverEngine::Event_Broker& broker);
 
                 //禁止拷贝（含不可拷贝的事件节点）
                 Wave_System(const Wave_System&) = delete;
@@ -59,7 +59,7 @@ namespace Stardust_Barrage
                 //事件节点
                 Event_Node node;
                 //随机数生成器（引擎层 PCG32，按整数类型取随机数）
-                engine::Random_Generator<int64_t> rng;
+                SilverEngine::Random_Generator<int64_t> rng;
                 //本局已进行时间（秒）
                 float elapsed = 0.0f;
                 //距下一次投放的剩余时间（秒）

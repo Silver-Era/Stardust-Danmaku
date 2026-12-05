@@ -3,7 +3,7 @@
 #include "渲染器类型.h"
 
 //游戏引擎命名空间
-namespace engine
+namespace SilverEngine
 {
 	struct Render_Core_Context;
 	class Renderer;
@@ -87,6 +87,14 @@ namespace engine
 			const Material_Instance_Data* instances = nullptr);
 		//实例化绘制网格
 		bool mesh_draw_instanced(Mesh_Handle handle, const float* transforms, uint32_t count);
+		/*
+		蒙皮网格（方向十 · 收敛轮 859；收敛轮 863 增加调色板区间选择；收敛轮 867 增加骨骼数声明）
+		mesh_load_skinned 按 48 字节步长上传 Skinned_Vertex；bone_count > 0 时校验关节下标上界；
+		mesh_draw_skinned 用蒙皮管线绘制，顶点位置 / 法线经 set0 binding5 调色板变换后再乘实例模型矩阵。
+		palette_offset 为调色板起始条目（演员区间偏移，0 = 首段）；命令录制时换算为字节动态偏移。
+		*/
+		bool mesh_load_skinned(Mesh_Handle& handle_out, const Skinned_Mesh_Data& data, uint32_t bone_count = 0);
+		bool mesh_draw_skinned(Mesh_Handle handle, const float* transform, uint32_t palette_offset = 0);
 
 		//=== 原纹理接口方法（签名原样照抄）===
 		//纹理加载（RGBA8 紧排像素）
@@ -205,7 +213,14 @@ namespace engine
 			const std::string& frag_shader, Blend_Mode blend_mode, bool alpha_to_coverage, bool cull_none,
 			bool depth_write = true, bool cull_front = false, bool depth_test = true,
 			bool depth_format_override = false, uint32_t depth_format = 0, uint32_t sample_count = 0,
-			uint32_t color_format = 0, uint32_t tone_id_format = 0, bool depth_lequal = false);
+			uint32_t color_format = 0, uint32_t tone_id_format = 0, bool depth_lequal = false,
+			bool skinned = false);
+		/*
+		登记蒙皮图形管线（方向十 · 收敛轮 859）
+		顶点布局按 Skinned_Vertex（步长 48，location 11 = joint、12 = weight）；其余与不透明具名管线一致。
+		*/
+		bool pipeline_load_skinned(uint64_t& handle_out, const std::string& vert_shader,
+			const std::string& frag_shader, Blend_Mode blend_mode = Blend_Mode::Opaque);
 		bool pipeline_load(uint64_t& handle_out, const std::string& vert_shader, const std::string& frag_shader,
 			Blend_Mode blend_mode = Blend_Mode::Opaque, bool alpha_to_coverage = false);
 		/*
@@ -268,12 +283,38 @@ namespace engine
 		//按帧槽绑定 Cluster 图形描述符（原生缓冲以 uint64_t 承载）
 		bool scene_cluster_bind(uint32_t slot, uint64_t light_buffer, uint64_t counts_buffer,
 			uint64_t offsets_buffer, uint64_t list_buffer);
+		//按帧槽绑定蒙皮调色板存储缓冲（set 0 binding 5；方向十阶段 A 第 3 轮）
+		bool scene_palette_bind(uint32_t slot, uint64_t palette_buffer);
+		//每帧槽调色板容量（mat4 条数；上层据此规划演员与骨骼数量）
+		uint32_t animation_palette_capacity(void) const;
+		//创建一条帧槽调色板缓冲并写满单位矩阵（返回原生句柄；供初始化流程调用）
+		bool animation_palette_resource_create(uint32_t slot, uint64_t& buffer_out);
+		//归还全部调色板缓冲（关闭流程调用，须先于内存模块销毁）
+		void animation_palette_resource_destroy(void);
+		/*
+		蒙皮调色板写入（阶段 B 第 9 轮 / 收敛轮 858）
+		offset / count 以「条」计，写入全部帧槽（保证在途帧一致）；越界、空指针或缓冲缺失返回假。
+		count 为 0 视为空操作并返回真。
+		*/
+		bool animation_palette_upload(const float* matrices, uint32_t count, uint32_t offset = 0);
+		//蒙皮调色板读回（取首帧槽；供验证与诊断；越界 / 空指针返回假）
+		bool animation_palette_readback(float* matrices, uint32_t count, uint32_t offset = 0);
+		/*
+		演员调色板区间分配 / 回收（收敛轮 860）
+		bone_count 须在 (0, ANIMATION_ACTOR_BONES_MAX] 内；成功时该区间写入单位矩阵并返回起始偏移。
+		释放按起始偏移定位；释放后区间内容复位为单位矩阵，供后续演员复用。
+		*/
+		bool animation_palette_allocate(uint32_t bone_count, uint32_t& offset_out);
+		bool animation_palette_release(uint32_t offset);
 		//初始化、帧描述符与资源生命周期协作
 		void frame_inputs_reserve(void);
 		bool scene_shaders_load(const std::string& shader_dir, uint32_t& vertex_input_locations);
 		bool scene_pipeline_infrastructure_build(uint32_t color_format, uint32_t depth_format,
-			uint32_t frame_overlap, uint32_t sample_count, uint32_t max_push_constant_size);
+			uint32_t frame_overlap, uint32_t sample_count, uint32_t max_push_constant_size,
+			uint64_t pipeline_cache = 0);
 		bool scene_pipeline_build(uint32_t vertex_input_locations);
+		//登记蒙皮场景管线（场景蒙皮.vert ＋ 场景.frag；失败仅告警，不阻断初始化）
+		bool scene_skinned_pipeline_build(void);
 		bool scene_buffer_bind(uint32_t slot, uint64_t scene_buffer);
 		bool scene_shadow_bind(uint32_t slot, uint64_t sampler, uint64_t shadow_view);
 		bool scene_spot_shadow_bind(uint32_t slot, uint64_t sampler, uint64_t shadow_view, uint32_t tile);
@@ -300,7 +341,6 @@ namespace engine
 		uint64_t default_sky_texture_handle(void) const;
 		uint64_t sky_pipeline_handle(void) const;
 		bool sky_pipeline_resource_ensure(void);
-		void pipeline_cache_set(const uint8_t* data, std::size_t size);
 		bool pipeline_cache_get(std::vector<uint8_t>& bytes_out) const;
 		void pipeline_shutdown(void);
 		//按句柄查询原生图形管线

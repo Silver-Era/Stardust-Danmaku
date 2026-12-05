@@ -72,7 +72,7 @@ namespace Stardust_Barrage
         {
         public:
                 //接入事件总线（发布升级 / 拾取事件）
-                explicit Progression_System(engine::Event_Broker& broker);
+                explicit Progression_System(SilverEngine::Event_Broker& broker);
 
                 //禁止拷贝（含不可拷贝的事件节点）
                 Progression_System(const Progression_System&) = delete;
@@ -120,7 +120,7 @@ namespace Stardust_Barrage
                 //事件节点
                 Event_Node node;
                 //随机数生成器（引擎层 PCG32）
-                engine::Random_Generator<int64_t> rng;
+                SilverEngine::Random_Generator<int64_t> rng;
                 //当前候选（卡池下标，-1 表示空位）
                 int candidate[candidate_count] = { -1, -1, -1 };
                 //当前候选数量

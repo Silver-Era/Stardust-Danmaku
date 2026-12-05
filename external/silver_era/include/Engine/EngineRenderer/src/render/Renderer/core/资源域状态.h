@@ -1,8 +1,10 @@
 #pragma once
 //依赖：渲染器内部状态.h 已提供模块类型
+//调色板区间分配器（方向十 · 收敛轮 860）
+#include "Engine/EngineRenderer/src/render/Animation/动画调色板池.h"
 
 //游戏引擎命名空间
-namespace engine
+namespace SilverEngine
 {
 	//材质记录（管线 ＋ 纹理 ＋ 逐物体 PBR；有效标记用于句柄槽复用）
 	struct Material_Record
@@ -247,5 +249,30 @@ namespace engine
 
 		//逐绘制项采样集批量写入的输入缓冲（第二百二十一轮；复用，避免每帧分配）
 		std::vector<Pipeline_Context::Draw_Set_Views> draw_set_inputs;
+
+		/*
+		蒙皮调色板缓冲（方向十 · 收敛轮 858）
+		每帧槽一条主机可见存储缓冲，容量 = ANIMATION_PALETTE_CAPACITY 条 mat4；初始全部为单位矩阵。
+		所有权在资源域，绑定到各帧槽 set0 binding 5；上传 / 读回经本域接口。
+		*/
+		std::vector<VkBuffer> palette_buffers;
+
+		//调色板缓冲内存（与 palette_buffers 一一对应）
+		std::vector<VmaAllocation> palette_allocations;
+
+		//蒙皮场景管线句柄（收敛轮 859；0 = 未登记）
+		uint64_t skinned_pipeline = 0;
+
+		//单次绘制强制管线（收敛轮 859；mesh_draw_skinned 临时覆盖，注册后立即复位）
+		VkPipeline forced_pipeline = VK_NULL_HANDLE;
+
+		/*
+		单次绘制调色板字节偏移（收敛轮 863；mesh_draw_skinned 临时设置，注册后立即复位）
+		静态绘制恒 0；蒙皮绘制按演员区间写入「起始条目 × 64」，命令录制时作为 set0 binding5 动态偏移。
+		*/
+		VkDeviceSize forced_palette_offset = 0;
+
+		//蒙皮调色板区间分配器（收敛轮 860；多演员共存）
+		Animation_Palette_Pool palette_pool;
 	};
 }

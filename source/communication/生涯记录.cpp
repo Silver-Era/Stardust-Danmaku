@@ -24,7 +24,7 @@ namespace Stardust_Barrage::career
                 //记录文件的绝对路径
                 std::filesystem::path record_path(void)
                 {
-                        return engine::detail::absolute_path_get(string(record_relative));
+                        return SilverEngine::detail::absolute_path_get(string(record_relative));
                 }
 
                 //路径转可读字符串（经 u8string 中转，避免中文路径按本地编码输出成乱码）

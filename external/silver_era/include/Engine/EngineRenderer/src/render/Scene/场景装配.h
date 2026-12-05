@@ -16,7 +16,7 @@
 material_instance_validate / mesh_draw_sections），资源生命周期与装配顺序归本层。
 本模块的装配顺序与失败回退口径与旧 `Renderer::level_load` / `scene_load` / `scene_draw` 完全一致。
 */
-namespace engine
+namespace SilverEngine
 {
 	/*
 	装载关卡（渲染层消费系统层描述）
@@ -40,4 +40,45 @@ namespace engine
 
 	//逐对象构造变换矩阵并逐段绑材质（返回成功登记的对象数）
 	uint32_t level_bridge_draw(Renderer& renderer, const Asset_Scene& scene);
+
+	/*
+	推进演员动画并写入调色板（方向十 · 收敛轮 861）
+	有片段的演员按 `delta_seconds` 推进播放时间（loop 回绕、非 loop 夹紧到片段时长）后写调色板；
+	无片段的演员按绑定姿态写调色板。`delta_seconds` 非有限或为负按 0 处理。
+	返回成功写入调色板的演员数；需在初始化完成且本批次未发生资源失败时调用。
+	*/
+	uint32_t level_bridge_animation_update(Renderer& renderer, Asset_Scene& scene, float delta_seconds);
+
+	/*
+	切换演员动画片段（方向十 · 收敛轮 865）
+	duration_seconds <= 0 立即切换；否则把当前片段记为过渡源，按该秒数线性淡入目标片段。
+	演员不存在、目标为空或时长非有限返回假且不改动状态。
+	*/
+	bool level_bridge_animation_transition(Asset_Scene& scene, const std::string& actor_name,
+		const std::shared_ptr<const Animation_Clip>& target, float duration_seconds);
+
+	/*
+	收集演员在时间区间内命中的动画事件名（方向十 · 收敛轮 866）
+	按片段事件表筛选 [from_time, to_time)；loop 时跨末尾回绕（尾段 → 头段）。
+	演员不存在、无片段、区间非法或片段无事件返回假且不清空输出。
+	*/
+	bool level_bridge_animation_events(const Asset_Scene& scene, const std::string& actor_name,
+		float from_time, float to_time, bool loop, std::vector<std::string>& names_out);
+
+	/*
+	演员播放控制（方向十 · 收敛轮 871）
+	pause 设置暂停；speed_set 设置倍率（0..8，非有限或越界拒绝）；time_set 跳转主片段时间
+	（循环回绕、非循环夹紧，并同步过渡源时间）。演员不存在返回假且不改动状态。
+	*/
+	bool level_bridge_animation_pause(Asset_Scene& scene, const std::string& actor_name, bool paused);
+	bool level_bridge_animation_speed_set(Asset_Scene& scene, const std::string& actor_name, float speed);
+	bool level_bridge_animation_time_set(Asset_Scene& scene, const std::string& actor_name, float time_seconds);
+
+	/*
+	设置演员叠加层（方向十 · 收敛轮 872）
+	clip 为空表示清除叠加层；weight 须在 0..1（非有限或越界拒绝）。
+	叠加层只在无过渡时参与写入；过渡进行中优先双片段混合。
+	*/
+	bool level_bridge_animation_layer_set(Asset_Scene& scene, const std::string& actor_name,
+		const std::shared_ptr<const Animation_Clip>& clip, float weight);
 }

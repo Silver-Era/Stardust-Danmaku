@@ -18,7 +18,7 @@ Windows SDK 的 rpcndr.h 把 small 定义为 char 宏，
 统一约定业务层各模块之间的数据交换格式
 
 要点：
-<1>坐标类型复用引擎层 engine::Point2 / engine::Rect2，不另行自建
+<1>坐标类型复用引擎层 SilverEngine::Point2 / SilverEngine::Rect2，不另行自建
 <2>业务自身的浮点向量 vec2 自建（引擎坐标类型无算术运算符）
 <3>四叉树载荷类型 chunk_entities 为"帧戳 + 实体编号集合"，帧戳用于惰性清空
 <4>命名空间统一为 Stardust_Barrage
@@ -94,13 +94,13 @@ namespace Stardust_Barrage
         //========================================================================
 
         //引擎 32 位整数坐标
-        using coord_int = engine::Point2i;
+        using coord_int = SilverEngine::Point2i;
         //引擎 32 位整数矩形
-        using coord_range = engine::Rect2i;
+        using coord_range = SilverEngine::Rect2i;
         //引擎 64 位整数坐标（四叉树查询用）
-        using coord_l = engine::Point2l;
+        using coord_l = SilverEngine::Point2l;
         //引擎 64 位整数矩形（四叉树范围查询用）
-        using coord_range_l = engine::Rect2l;
+        using coord_range_l = SilverEngine::Rect2l;
 
         //========================================================================
         // 二、业务浮点向量
@@ -161,14 +161,14 @@ namespace Stardust_Barrage
         //转为引擎 32 位整数坐标（四舍五入）
         inline coord_int vec_to_coord(const vec2& v)
         {
-                return engine::point_to_int(engine::Point2d{ static_cast<double>(v.x),
+                return SilverEngine::point_to_int(SilverEngine::Point2d{ static_cast<double>(v.x),
                         static_cast<double>(v.y) });
         }
 
         //转为引擎 64 位整数坐标（四舍五入，供四叉树查询使用）
         inline coord_l vec_to_coord_l(const vec2& v)
         {
-                return engine::point_to_l(engine::Point2d{ static_cast<double>(v.x),
+                return SilverEngine::point_to_l(SilverEngine::Point2d{ static_cast<double>(v.x),
                         static_cast<double>(v.y) });
         }
 

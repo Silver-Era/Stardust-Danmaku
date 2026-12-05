@@ -33,8 +33,8 @@
 逻辑帧序不在此处，而在 帧推进.cpp —— 窗口主循环与无头压测必须走同一份帧序。
 
 窗口与界面：
-<1>渲染上下文负责渲染器与 Dear ImGui 的创建 / 帧推进
-<2>三维绘制项由渲染器在主循环内登记，界面层在 ImGui 帧内绘制
+<1>渲染上下文负责渲染器与原生 UI 的创建 / 帧推进
+<2>三维绘制项由渲染器在主循环内登记，界面层在每帧构建 UI 节点后随同帧绘制
 <3>键鼠输入由渲染上下文的 SDL 事件回调采集（按键沿在消费后清除）
 
 输入按键：
@@ -105,10 +105,20 @@ namespace
                         || render_ctx::key_pressed(SDL_SCANCODE_SPACE);
         }
 
-        //每帧界面绘制（在 ImGui 帧内、三维绘制项已登记之后调用）
+        //设置界面与升级界面都是常驻交互层，需在首帧一并构建
         void ui_frame(void)
         {
                 Ui_State& ui = *g_ui;
+
+                //首次构建常驻交互层并预留 HUD 分层（保证浮层始终在 HUD 之上）
+                if (render_ctx::ui_layers_begin())
+                {
+                        ui.settings->build();
+                        ui.upgrade->build();
+                        render_ctx::ui_layers_end();
+                }
+                //销毁上一帧的 HUD 节点
+                render_ctx::ui_frame_begin();
 
                 if (ui.state == game_state::menu)
                 {
@@ -128,6 +138,7 @@ namespace
                 }
 
                 //设置浮层（可叠加在任何阶段之上）
+                ui.settings->set_visible(ui.settings_visible);
                 if (ui.settings_visible)
                 {
                         const settings_action action = ui.settings->draw();
@@ -136,6 +147,7 @@ namespace
                 }
 
                 //升级浮层（优先级最高）
+                ui.upgrade->set_visible(ui.upgrade_visible);
                 if (ui.upgrade_visible)
                 {
                         const int pick = ui.upgrade->draw(*ui.prog);
@@ -167,7 +179,7 @@ int main(int argc, char** argv)
         }
 
         //---------- 事件系统（中转站必须先于全部订阅者构造）----------
-        engine::Event_Broker broker;
+        SilverEngine::Event_Broker broker;
 
         //窗口模式不再保留控制台窗口（日志仍会写入，但不再遮挡游戏画面）
         FreeConsole();
@@ -211,7 +223,6 @@ int main(int argc, char** argv)
         ui.renderer = &renderer;
         ui.prog = &prog;
         g_ui = &ui;
-        render_ctx::ui_draw_set(ui_frame);
 
         //性能观测输出节拍（每秒一条）
         float obs_timer = 0.0f;
@@ -393,10 +404,10 @@ int main(int argc, char** argv)
                 ui.pending_settings = settings_action::none;
                 ui.pending_pick = -1;
 
-                //本帧输入已消费，清空按键沿（渲染层在本帧事件泵中产生的新沿留到下一帧）
-                render_ctx::input_edges_clear();
+                //---------- 构建本帧界面（原生 UI 节点，随同帧渲染） ----------
+                ui_frame();
 
-                //---------- 推进一帧（含界面绘制） ----------
+                //---------- 推进一帧（输入锁存 / 原生 UI 交互 / 绘制） ----------
                 if (!render_ctx::frame())
                         break;
 
@@ -429,8 +440,7 @@ int main(int argc, char** argv)
         config::flush();
         career::flush();
 
-        //关闭渲染上下文（内部先等尽在途帧再销毁 UI 后端与渲染器）
-        render_ctx::ui_draw_set(nullptr);
+        //关闭渲染上下文（内部先等尽在途帧再销毁渲染器）
         render_ctx::shutdown();
 
         //正常退出

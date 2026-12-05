@@ -30,7 +30,7 @@ namespace Stardust_Barrage
         {
         public:
                 //接入事件总线（仅需发送通道与密钥）
-                explicit Combat_System(engine::Event_Broker& broker);
+                explicit Combat_System(SilverEngine::Event_Broker& broker);
 
                 //禁止拷贝（含不可拷贝的事件节点）
                 Combat_System(const Combat_System&) = delete;

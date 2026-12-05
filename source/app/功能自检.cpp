@@ -67,7 +67,7 @@ namespace
                 store.advance(0.016f);
 
                 //在敌人原处附近查询，应能取回至少一个区块
-                vector<engine::Tree_Chunk_Data<chunk_entities>> chunks;
+                vector<SilverEngine::Tree_Chunk_Data<chunk_entities>> chunks;
                 world.query_range({ 100.0f, 100.0f }, 40.0f, chunks);
                 bool hit = !chunks.empty();
                 World::release_chunks(chunks);
@@ -83,7 +83,7 @@ namespace
         //事件总线检查
         bool event_bus_check(void)
         {
-                engine::Event_Broker broker;
+                SilverEngine::Event_Broker broker;
 
                 //三类订阅者构造即完成订阅登记
                 Score_Board score_board(broker);
@@ -91,10 +91,10 @@ namespace
                 Hud_Notice hud(broker);
 
                 //发送方节点：无订阅需求，接入时跳过接收入口注册
-                Event_Node combat(broker, "Combat_System", vector<engine::Event>{}, nullptr);
+                Event_Node combat(broker, "Combat_System", vector<SilverEngine::Event>{}, nullptr);
 
                 //精英击杀事件
-                shared_ptr<engine::Event> death = combat.build_event(event_category_combat,
+                shared_ptr<SilverEngine::Event> death = combat.build_event(event_category_combat,
                         event_tag_death);
                 if (death == nullptr)
                         return false;
@@ -103,7 +103,7 @@ namespace
                 bool sent_death = combat.send(death);
 
                 //玩家受击事件
-                shared_ptr<engine::Event> hurt = combat.build_event(event_category_combat,
+                shared_ptr<SilverEngine::Event> hurt = combat.build_event(event_category_combat,
                         event_tag_hurt);
                 if (hurt == nullptr)
                         return false;
@@ -125,7 +125,7 @@ namespace
         //战斗检查
         bool combat_check(void)
         {
-                engine::Event_Broker broker;
+                SilverEngine::Event_Broker broker;
                 Score_Board score_board(broker);
                 Combat_Stats stats(broker);
                 Combat_System combat(broker);
@@ -186,7 +186,7 @@ namespace
         //武器检查
         bool weapon_check(void)
         {
-                engine::Event_Broker broker;
+                SilverEngine::Event_Broker broker;
                 Entity_Store store;
                 Weapon_System weapon(broker);
 
@@ -227,7 +227,7 @@ namespace
         //波次检查
         bool wave_check(void)
         {
-                engine::Event_Broker broker;
+                SilverEngine::Event_Broker broker;
                 Combat_Stats stats(broker);
                 Wave_System wave(broker);
                 Entity_Store store;
@@ -296,12 +296,12 @@ namespace
                         uint32_t want_id = placed[i].first;
                         const vec2& pos = placed[i].second;
 
-                        vector<engine::Tree_Chunk_Data<chunk_entities>> chunks;
+                        vector<SilverEngine::Tree_Chunk_Data<chunk_entities>> chunks;
                         world.query_range(pos, 1.0f, chunks);
 
                         bool found = false;
 
-                        for (const engine::Tree_Chunk_Data<chunk_entities>& chunk : chunks)
+                        for (const SilverEngine::Tree_Chunk_Data<chunk_entities>& chunk : chunks)
                         {
                                 if (chunk.data == nullptr)
                                         continue;
@@ -326,13 +326,13 @@ namespace
                 //----- 反查：1 像素查询只应返回同区块的邻居，不得带出远处实体 -----
                 const vec2& probe = placed.front().second;
 
-                vector<engine::Tree_Chunk_Data<chunk_entities>> near_chunks;
+                vector<SilverEngine::Tree_Chunk_Data<chunk_entities>> near_chunks;
                 world.query_range(probe, 1.0f, near_chunks);
 
                 //允许的最大偏差：区块边长 + 少量取整余量
                 float limit = static_cast<float>(setting::tree_block_size) + 4.0f;
 
-                for (const engine::Tree_Chunk_Data<chunk_entities>& chunk : near_chunks)
+                for (const SilverEngine::Tree_Chunk_Data<chunk_entities>& chunk : near_chunks)
                 {
                         if (chunk.data == nullptr)
                                 continue;
@@ -360,12 +360,12 @@ namespace
                 //----- 帧戳失效：推进一帧后，未重新插入的区块数据应被判定为过期 -----
                 world.frame_begin();
 
-                vector<engine::Tree_Chunk_Data<chunk_entities>> stale_chunks;
+                vector<SilverEngine::Tree_Chunk_Data<chunk_entities>> stale_chunks;
                 world.query_range(probe, 1.0f, stale_chunks);
 
                 bool stale_seen = false;
 
-                for (const engine::Tree_Chunk_Data<chunk_entities>& chunk : stale_chunks)
+                for (const SilverEngine::Tree_Chunk_Data<chunk_entities>& chunk : stale_chunks)
                 {
                         if (chunk.data != nullptr
                                 && chunk.data->stamp != world.frame_stamp())
@@ -534,7 +534,7 @@ namespace
         //掉落拾取检查：击杀 → 掉落物入池 → 吸附吸收 → 经验入账
         bool drop_pickup_check(void)
         {
-                engine::Event_Broker broker;
+                SilverEngine::Event_Broker broker;
                 Progression_System prog(broker);
                 Combat_System combat(broker);
 
@@ -582,7 +582,7 @@ namespace
         //升级检查：单级升级的候选生成、候选互不重复、连升多次的累加语义
         bool progression_check(void)
         {
-                engine::Event_Broker broker;
+                SilverEngine::Event_Broker broker;
 
                 //---------- 恰好升 1 级 ----------
                 Progression_System prog(broker);
@@ -627,7 +627,7 @@ namespace
         //卡效果落地检查：应用候选卡改的是"局内修饰"，不得改动设置中的基础值
         bool upgrade_apply_check(void)
         {
-                engine::Event_Broker broker;
+                SilverEngine::Event_Broker broker;
                 Progression_System prog(broker);
                 Entity_Store store;
 
@@ -662,7 +662,7 @@ namespace
         //首领检查：阶段按血量推进、阶段事件发布、击杀事件带 boss 类型
         bool boss_phase_check(void)
         {
-                engine::Event_Broker broker;
+                SilverEngine::Event_Broker broker;
                 Boss_System boss_sys(broker);
                 Combat_Stats stats(broker);
                 Score_Board score_board(broker);
@@ -712,7 +712,7 @@ namespace
                         && (store.drop_alive() > 0);
 
                 //---------- 首领档调度：推进到默认间隔档位，波次系统应自行生成一只首领 ----------
-                engine::Event_Broker wave_broker;
+                SilverEngine::Event_Broker wave_broker;
                 Wave_System wave(wave_broker);
                 Entity_Store wave_store;
 
@@ -741,7 +741,7 @@ namespace
         //扩展敌人检查：射手瞄准投射 + 自爆兵接触爆裂
         bool enemy_kind_ext_check(void)
         {
-                engine::Event_Broker broker;
+                SilverEngine::Event_Broker broker;
                 Combat_System combat(broker);
 
                 //---------- 射手：冷却就绪时朝玩家打出一发瞄准弹 ----------
@@ -789,7 +789,7 @@ namespace
         //精英词缀检查：迅捷改速度、狂暴改伤害与弹幕发数、护盾减伤
         bool elite_affix_check(void)
         {
-                engine::Event_Broker broker;
+                SilverEngine::Event_Broker broker;
                 Combat_System combat(broker);
 
                 //---------- 迅捷：速度按倍率提升 ----------
@@ -860,11 +860,11 @@ namespace
         //连击检查：连击累加、得分加成、窗口超时清零、清零后重新起算
         bool combo_check(void)
         {
-                engine::Event_Broker broker;
+                SilverEngine::Event_Broker broker;
                 Score_Board board(broker);
 
                 //发送方节点：模块名与其余检查不同，避免与订阅者名字冲突
-                Event_Node sender(broker, "Selftest_Combo_Sender", vector<engine::Event>{},
+                Event_Node sender(broker, "Selftest_Combo_Sender", vector<SilverEngine::Event>{},
                         nullptr);
 
                 int base = setting::normal_score;
@@ -872,7 +872,7 @@ namespace
                 //连发三次击杀
                 for (int i = 0; i < 3; i++)
                 {
-                        shared_ptr<engine::Event> evt = sender.build_event(event_category_combat,
+                        shared_ptr<SilverEngine::Event> evt = sender.build_event(event_category_combat,
                                 event_tag_death);
                         if (evt == nullptr)
                                 return false;
@@ -894,7 +894,7 @@ namespace
                 bool decay_ok = (board.combo() == 0) && (board.combo_best() == 3);
 
                 //清零后再击杀应重新从 1 起算
-                shared_ptr<engine::Event> again = sender.build_event(event_category_combat,
+                shared_ptr<SilverEngine::Event> again = sender.build_event(event_category_combat,
                         event_tag_death);
                 if (again == nullptr)
                         return false;
@@ -920,7 +920,7 @@ namespace
 
                 //---------- 自动索敌（aim_mode = 0）----------
                 {
-                        engine::Event_Broker broker;
+                        SilverEngine::Event_Broker broker;
                         Entity_Store store;
                         Weapon_System weapon(broker);
 
@@ -942,7 +942,7 @@ namespace
 
                 //---------- 鼠标自由（aim_mode = 2，无敌人也开火）----------
                 {
-                        engine::Event_Broker broker;
+                        SilverEngine::Event_Broker broker;
                         Entity_Store store;
                         Weapon_System weapon(broker);
 
@@ -1027,7 +1027,7 @@ int Stardust_Barrage::soak::run(int seconds)
         if (seconds <= 0)
                 seconds = 180;
 
-        engine::Event_Broker broker;
+        SilverEngine::Event_Broker broker;
         Score_Board score_board(broker);
         Combat_Stats stats(broker);
         Hud_Notice hud(broker);

@@ -25,26 +25,26 @@ namespace Stardust_Barrage
         //========================================================================
 
         //接入：注册接入动作、发送通道、接收入口，取密钥并完成订阅
-        Event_Node::Event_Node(engine::Event_Broker& broker, const string& module_name,
-                const vector<engine::Event>& needed_events,
-                const function<void(shared_ptr<engine::Event>)>& handler)
+        Event_Node::Event_Node(SilverEngine::Event_Broker& broker, const string& module_name,
+                const vector<SilverEngine::Event>& needed_events,
+                const function<void(shared_ptr<SilverEngine::Event>)>& handler)
                 : module_name(module_name)
         {
                 //<1>接入动作最先注册：把中转站的订阅登记接口包装成终端的接入回调
-                terminal->bind(engine::Port_ID::Broker_Attacher,
+                terminal->bind(SilverEngine::Port_ID::Broker_Attacher,
                         function<void(const string&, const uint64_t&,
-                                function<void(shared_ptr<engine::Event>)>)>(
+                                function<void(shared_ptr<SilverEngine::Event>)>)>(
                                 [&broker](const string& name, const uint64_t& key,
-                                        function<void(shared_ptr<engine::Event>)> receiver)
+                                        function<void(shared_ptr<SilverEngine::Event>)> receiver)
                                 {
                                         //登记订阅者编号、接收入口
                                         broker.attach(name, key, receiver);
                                 }));
 
                 //<2>发送通道：模块发事件时由终端交回中转站分发
-                terminal->bind(engine::Port_ID::Evt_Sender,
-                        function<void(shared_ptr<engine::Event>)>(
-                                [&broker](shared_ptr<engine::Event> evt)
+                terminal->bind(SilverEngine::Port_ID::Evt_Sender,
+                        function<void(shared_ptr<SilverEngine::Event>)>(
+                                [&broker](shared_ptr<SilverEngine::Event> evt)
                                 {
                                         //把事件交给中转站，由其按订阅关系分发
                                         broker.receive(evt);
@@ -53,8 +53,8 @@ namespace Stardust_Barrage
                 //<3>接收入口：本模块自身的实时事件处理回调
                 if (handler != nullptr)
                 {
-                        terminal->bind(engine::Port_ID::Evt_Receiver,
-                                function<void(shared_ptr<engine::Event>)>(handler));
+                        terminal->bind(SilverEngine::Port_ID::Evt_Receiver,
+                                function<void(shared_ptr<SilverEngine::Event>)>(handler));
                 }
 
                 //<4>生成密钥：必须在 attach / send 之前
@@ -67,14 +67,14 @@ namespace Stardust_Barrage
                 //<6>登记订阅清单：中转站按 Subscribed_Events/Add 事件建立订阅关系
                 if (!needed_events.empty())
                 {
-                        shared_ptr<engine::Event> subscribe =
+                        shared_ptr<SilverEngine::Event> subscribe =
                                 terminal.build("Subscribed_Events", "Add");
 
                         //若事件构造成功
                         if (subscribe != nullptr)
                         {
                                 nlohmann::json events = nlohmann::json::array();
-                                for (const engine::Event& item : needed_events)
+                                for (const SilverEngine::Event& item : needed_events)
                                 {
                                         events.push_back({
                                                 { "category", item.category },
@@ -92,14 +92,14 @@ namespace Stardust_Barrage
         }
 
         //构造事件（发送者即本节点模块名）
-        shared_ptr<engine::Event> Event_Node::build_event(const string& category, const string& tag)
+        shared_ptr<SilverEngine::Event> Event_Node::build_event(const string& category, const string& tag)
         {
                 //目标留空表示广播；发起者填本模块名，使中转站能排除发起者自身
                 return terminal.build(module_name, string(), category, tag);
         }
 
         //发送事件
-        bool Event_Node::send(shared_ptr<engine::Event> evt)
+        bool Event_Node::send(shared_ptr<SilverEngine::Event> evt)
         {
                 //经终端发送通道交给中转站
                 return terminal.send(evt, acl_key);
@@ -116,10 +116,10 @@ namespace Stardust_Barrage
         //========================================================================
 
         //接入事件总线
-        Score_Board::Score_Board(engine::Event_Broker& broker)
+        Score_Board::Score_Board(SilverEngine::Event_Broker& broker)
                 : node(broker, "Score_Board",
-                        { engine::Event("", "", event_category_combat, event_tag_death) },
-                        [this](shared_ptr<engine::Event> evt) { on_event(evt); })
+                        { SilverEngine::Event("", "", event_category_combat, event_tag_death) },
+                        [this](shared_ptr<SilverEngine::Event> evt) { on_event(evt); })
         {
                 //订阅清单只有死亡事件：得分与击杀数均由死亡载荷给出
         }
@@ -190,7 +190,7 @@ namespace Stardust_Barrage
         }
 
         //事件处理
-        void Score_Board::on_event(shared_ptr<engine::Event> evt)
+        void Score_Board::on_event(shared_ptr<SilverEngine::Event> evt)
         {
                 //空事件与空载荷一律忽略
                 if (evt == nullptr || !evt->config.is_object())
@@ -235,14 +235,14 @@ namespace Stardust_Barrage
         //========================================================================
 
         //接入事件总线
-        Combat_Stats::Combat_Stats(engine::Event_Broker& broker)
+        Combat_Stats::Combat_Stats(SilverEngine::Event_Broker& broker)
                 : node(broker, "Combat_Stats",
-                        { engine::Event("", "", event_category_combat, event_tag_hit),
-                          engine::Event("", "", event_category_combat, event_tag_death),
-                          engine::Event("", "", event_category_combat, event_tag_wave),
-                          engine::Event("", "", event_category_combat, event_tag_boss_phase),
-                          engine::Event("", "", event_category_progression, event_tag_level_up) },
-                        [this](shared_ptr<engine::Event> evt) { on_event(evt); })
+                        { SilverEngine::Event("", "", event_category_combat, event_tag_hit),
+                          SilverEngine::Event("", "", event_category_combat, event_tag_death),
+                          SilverEngine::Event("", "", event_category_combat, event_tag_wave),
+                          SilverEngine::Event("", "", event_category_combat, event_tag_boss_phase),
+                          SilverEngine::Event("", "", event_category_progression, event_tag_level_up) },
+                        [this](shared_ptr<SilverEngine::Event> evt) { on_event(evt); })
         {
                 //订阅命中、死亡、波次、首领阶段、升级五类事件
         }
@@ -295,7 +295,7 @@ namespace Stardust_Barrage
         }
 
         //事件处理
-        void Combat_Stats::on_event(shared_ptr<engine::Event> evt)
+        void Combat_Stats::on_event(shared_ptr<SilverEngine::Event> evt)
         {
                 //空事件与空载荷一律忽略
                 if (evt == nullptr || !evt->config.is_object())
@@ -326,15 +326,15 @@ namespace Stardust_Barrage
         //========================================================================
 
         //接入事件总线
-        Hud_Notice::Hud_Notice(engine::Event_Broker& broker)
+        Hud_Notice::Hud_Notice(SilverEngine::Event_Broker& broker)
                 : node(broker, "Hud_Notice",
-                        { engine::Event("", "", event_category_combat, event_tag_death),
-                          engine::Event("", "", event_category_combat, event_tag_wave),
-                          engine::Event("", "", event_category_combat, event_tag_hurt),
-                          engine::Event("", "", event_category_combat, event_tag_boss_spawn),
-                          engine::Event("", "", event_category_combat, event_tag_boss_phase),
-                          engine::Event("", "", event_category_progression, event_tag_level_up) },
-                        [this](shared_ptr<engine::Event> evt) { on_event(evt); })
+                        { SilverEngine::Event("", "", event_category_combat, event_tag_death),
+                          SilverEngine::Event("", "", event_category_combat, event_tag_wave),
+                          SilverEngine::Event("", "", event_category_combat, event_tag_hurt),
+                          SilverEngine::Event("", "", event_category_combat, event_tag_boss_spawn),
+                          SilverEngine::Event("", "", event_category_combat, event_tag_boss_phase),
+                          SilverEngine::Event("", "", event_category_progression, event_tag_level_up) },
+                        [this](shared_ptr<SilverEngine::Event> evt) { on_event(evt); })
         {
                 //订阅死亡、波次、受击、首领出场、首领阶段、升级六类事件
         }
@@ -363,7 +363,7 @@ namespace Stardust_Barrage
         }
 
         //事件处理
-        void Hud_Notice::on_event(shared_ptr<engine::Event> evt)
+        void Hud_Notice::on_event(shared_ptr<SilverEngine::Event> evt)
         {
                 //空事件与空载荷一律忽略
                 if (evt == nullptr || !evt->config.is_object())
