@@ -2,7 +2,7 @@
 
 > 组织：`Silver-Era`　仓库：`Stardust-Danmaku`　默认分支：`main`
 
-基于「白银纪元」引擎渲染层与 Dear ImGui 构建的弹幕游戏。呈现层走 `EngineRenderer + Dear ImGui`；早期 raylib / raygui 已整体移除。
+基于「白银纪元」引擎渲染层构建的弹幕游戏。界面统一走引擎原生 UI（`Ui_Context`），不再引入 Dear ImGui；早期 raylib / raygui 与 Dear ImGui 均已移除。
 
 ---
 
@@ -18,7 +18,7 @@ Stardust-Danmaku/
 │   │   ├── include/        # 三层合并头快照
 │   │   ├── third_party/    # Json / glfw / bullet3 / Sol2 / Lua / SDL3 / VMA / Vulkan
 │   │   └── shaders/        # 渲染层 SPIR-V
-│   └── Dear_ImGui/         # ImGui 核心 + SDL3 / Vulkan 后端
+│   └── （无其他第三方副本：Dear ImGui 已移除）
 └── source/
     ├── app/
     ├── communication/
@@ -29,7 +29,7 @@ Stardust-Danmaku/
     └── world/
 ```
 
-构建目标：`stardust_barrage`（可执行）、`StardustImGui`（静态库，封装 ImGui 后端并链接引擎）。
+构建目标：`stardust_barrage`（可执行）。
 
 ---
 
@@ -76,7 +76,7 @@ Stardust-Danmaku/
 | `几何体.h` | 程序化几何与图元 |
 | `地形.h` | 地形绘制 |
 | `特效.h` | 弹幕与命中特效 |
-| `界面.h` / `设置界面.h` / `升级界面.h` | ImGui 界面 |
+| `界面.h` / `设置界面.h` / `升级界面.h` | 引擎原生 UI 界面 |
 | `配色.h` | 配色方案 |
 
 ### 2.6 system（游戏系统）
@@ -104,7 +104,7 @@ Stardust-Danmaku/
 | --- | --- |
 | silver_era 引擎 | `EngineFoundation.lib` / `EngineSystem.lib` / `EngineRenderer.lib`（Release /MD）及合并头快照 |
 | 第三方 | Json、glfw、bullet3、Sol2、Lua、SDL3、VMA、Vulkan（随引擎依赖提供） |
-| Dear ImGui | 核心 + SDL3 / Vulkan 后端（与测试层同一份副本） |
+| 界面 | 引擎原生 UI（`Ui_Context`），无外部 UI 依赖 |
 
 > 引擎静态库为 Release（/MD）产物，本作统一使用 `MultiThreadedDLL`；Release / Debug 的 CRT 口径必须一致。
 
@@ -131,3 +131,12 @@ cmake --build build --config Release
 - 游戏本体：https://github.com/Silver-Era/Silver-Era
 - 渲染层：https://github.com/yuxingyuzhong/SilverEra-Renderer
 - 测试编排：https://github.com/Silver-Era/Silver-Tester
+
+---
+
+## 七、2026-12 变更
+
+- **界面迁移到引擎原生 UI**：移除 Dear ImGui 冻结副本与 `StardustImGui` 目标，界面统一由渲染层的 `Ui_Context` 绘制。
+- **external 收敛**：现仅保留 `silver_era`（引擎三层产物与第三方头 / 库）。
+- **引擎改名同步**：引擎命名空间已改为 `SilverEngine`，本作引擎快照同步更新。
+- **构建**：仅 `stardust_barrage` 一个可执行目标；引擎静态库仍为 Release /MD，本作统一 `MultiThreadedDLL`。
