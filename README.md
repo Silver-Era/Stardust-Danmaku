@@ -2,7 +2,7 @@
 
 > 组织：`Silver-Era`　仓库：`Stardust-Danmaku`　默认分支：`main`
 
-基于「白银纪元」引擎渲染层构建的弹幕游戏。界面统一走引擎原生 UI（`Ui_Context`），不再引入 Dear ImGui；早期 raylib / raygui 与 Dear ImGui 均已移除。
+基于白银引擎与 Vulkan 渲染实现构建的弹幕游戏。界面统一走引擎原生 UI（`Ui_Context`），不再引入 Dear ImGui；早期 raylib / raygui 与 Dear ImGui 均已移除。
 
 ---
 
@@ -129,7 +129,7 @@ cmake --build build --config Release
 
 - 引擎总仓：https://github.com/Silver-Era/Silver-Engine
 - 游戏本体：https://github.com/Silver-Era/Silver-Era
-- 渲染层：https://github.com/yuxingyuzhong/SilverEra-Renderer
+- 个人渲染实现：https://github.com/yuxingyuzhong/SilverEra-Renderer
 - 测试编排：https://github.com/Silver-Era/Silver-Tester
 
 ---
