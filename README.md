@@ -129,7 +129,6 @@ cmake --build build --config Release
 
 - 引擎总仓：https://github.com/Silver-Era/Silver-Engine
 - 游戏本体：https://github.com/Silver-Era/Silver-Era
-- 个人渲染实现：https://github.com/yuxingyuzhong/SilverEra-Renderer
 - 测试编排：https://github.com/Silver-Era/Silver-Tester
 
 ---
